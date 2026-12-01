@@ -5,7 +5,7 @@
 #BSUB -gpu "num=1:mode=exclusive_process"
 # rusage[mem] is charged per slot: 2 x 16GB = 32GB reserved.
 #BSUB -R "rusage[mem=16GB] span[hosts=1]"
-#BSUB -M 17GB
+#BSUB -M 16GB
 #BSUB -W 0:45
 #BSUB -o {{RUN_DIR}}/logs/%J.out
 #BSUB -e {{RUN_DIR}}/logs/%J.err
