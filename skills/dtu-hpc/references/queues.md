@@ -110,7 +110,7 @@ model work on CPU, do **not** take a GPU. Use the `hpc` CPU queue instead:
 | `gpua10` | 2× A10 24 GB | `sm_86` |
 | `gpua40` | 2× A40 48 GB NVLink | `sm_86` |
 | `gpuamd` | 2× AMD MI25 | ROCm (not CUDA; verify `gfx` with `rocminfo`) |
-| `p1` | Hopper (H100) pioneer queue; max 1 node/job; access via project shares | `sm_90` |
+| `p1` | Hopper H100 PCIe — 80 GB (81,559 MiB physical) per GPU; pioneer queue; max 1 node/job; access via project shares | `sm_90` |
 
 Request: `#BSUB -gpu "num=1:mode=exclusive_process"`. Extras: `-R "select[gpu32gb]"`, `-R "select[sxm2]"`. Two GPUs: `-n 8` + `num=2`.
 

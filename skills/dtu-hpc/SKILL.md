@@ -68,7 +68,7 @@ hpc doctor                 # local + remote prerequisites; never prompts
 hpc stage                  # ship HEAD to /work3/.../interactive/current
 hpc shell                  # linuxsh shared CPU node, in tmux
 hpc gpu a100|v100|sxm2     # shared GPU node, in tmux (short tests only)
-hpc gpu p1                 # p1gpush (2 shared H100s)
+hpc gpu p1                 # p1gpush (2 shared H100s — 80 GB, 81 GB physical)
 hpc exec [-q Q] [-n N] [-R R] [--timeout T] -- CMD...  # one command on an interactive queue (hpcint, p1i, gpua100i, ...), streamed (agent-friendly)
 hpc submit jobs/job.lsf    # [--dry-run] [--name NAME] [--allow-dirty] [--allow-uncapped]
 hpc status [id] [--hosts] [--detail]  # compact table; --hosts adds exec/from; --detail uses bstat
@@ -94,7 +94,7 @@ hpc events [--unread] [--json] # agent-facing event feed
   sets `TMPDIR` inside the run dir (never the shared `/tmp`) and sources secrets
   under `set -a`, without which a bare `NAME=value` secrets file stays invisible to
   python even though `${NAME}` looks set.
-- GPU queues: `gpua100`, `gpul40s`, `gpuv100`, `gpua10`, `gpua40`, plus `p1` (Hopper, project shares, max 1 node/job); request with `#BSUB -gpu "num=1:mode=exclusive_process"`.
+- GPU queues: `gpua100`, `gpul40s`, `gpuv100`, `gpua10`, `gpua40`, plus `p1` (Hopper H100 — 80 GB, 81 GB physical; project shares, max 1 node/job); request with `#BSUB -gpu "num=1:mode=exclusive_process"`.
 - CPU queue `hpc` (72 h max). Default walltime is only 15 min — always set `-W`.
 - Interactive dev nodes: `a100sh`, `voltash`, `sxm2sh`. Shared; use them for a one-step check, then submit batch.
 - Check availability with `classstat <queue>`, `nodestat -g <queue>`, `showstart <id>`.
