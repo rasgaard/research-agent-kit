@@ -32,7 +32,8 @@ step below.
    Measured install on `p1i`: `uv sync`/`uv pip install` ~3 min cold.
 3. **Sync once, then submit.** `hpc sync-env` (runs `uv sync --locked` on the
    login node, bounded to 600 s) → `hpc submit jobs/<job>.lsf --dry-run` →
-   `hpc submit jobs/<job>.lsf`. Batch `p1` verification: see the status table.
+   `hpc submit jobs/<job>.lsf`. Verified end to end on batch `p1` (see
+   "Batch `p1` verification" below).
 4. **Interactive check on `p1i` first.** `hpc exec -q p1i --timeout 16m -- ...`
    (walltime is not accepted on `*i` queues; the 15 min default applies). Verified
    there: install, import, and a full `vllm serve` + `/v1/completions` round trip.
@@ -89,14 +90,24 @@ The full batch script is `examples/vllm-p1/p1-vllm-smoke.lsf`.
 
 ## Batch `p1` verification
 
+Standalone project (vLLM at repo root, `vllm==0.34.0`), `-n 2`, `rusage[mem=16GB]`, `-M 16GB`, `-W 0:45`.
+
 | Step | Result |
 |---|---|
-| `hpc sync-env` on a standalone project | ready, lock 24e566d4 |
+| `hpc sync-env` | ready, lock 24e566d4 |
 | `hpc submit` with `-M 17GB` | rejected by esub (trap 2) |
-| `hpc submit` with `-M 16GB` | job 30522748 submitted (see the note below) |
+| `hpc submit` with `-M 16GB` | job 30522748 on `p1`, node `n-62-12-84` |
+| Queue wait | 196 s eligible pending |
+| Job outcome | **Successfully completed**, `SMOKE OK`, 461 s run time, peak memory 2.9 GB |
+| Torch on batch node | `torch 2.14.0+cu130`, CUDA available (no CPU-wheel problem, trap 10 not hit) |
+| Readiness | **server ready after 311 s** (`/v1/models` answered; the script's clock started before `vllm serve`) |
+| Engine init | `Loading weights took 3.19 s`, `init engine ... took 54.26 s` (compile 2.08 s, so `torch.compile` was cached from an earlier run) |
+| Completion | `"The capital of Denmark is" → " Copenhagen. It is the second largest city in Denmark and the"` (`finish_reason: length`, 12 tokens) |
+
+Readiness depends on caches: the interactive run on `p1i` took ~7 min with a cold compile (~32 s compile); the batch run reused the compile cache and took 5.2 min. Budget 10–15 min for a first run on a new node.
 
 ## Open items
 
-- Verify the batch job 30522748 reaches `SMOKE OK` and record its readiness time.
 - Confirm trap 5 mitigations (`CUDA_HOME` plus `nvcc`) if FlashInfer matters for throughput.
 - Verify the `-M` rule against the current esub for other queues.
+- Commit the scratch-project-to-kit path: the kit's `examples/vllm-p1/` cannot be submitted directly (trap 3), so the batch template in `examples/` is a reference for a standalone project.
