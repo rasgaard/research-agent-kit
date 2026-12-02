@@ -164,3 +164,11 @@ Older entries (2026-10-16 through 2026-10-20) moved verbatim to [`decisions-arch
 - Alternatives: `bsub -Is` or `qrsh` through the master (rejected: both failed in the field); a long-held streaming ssh (rejected: ties up the master).
 - Refs: #77.
 - Tags: hpc, exec, interactive, ssh, agents.
+
+## 2026-12-01 — vLLM on p1: pin PyPI wheels, match `-M` to rusage
+
+- Context: other agents lost time on vLLM smoke tests on `p1`. Nightly vLLM with a `cu132` torch index needed `LD_LIBRARY_PATH` surgery, and `--torch-backend=auto` picked CPU torch on batch nodes.
+- Decision: document `vllm==0.34.0` from PyPI (torch 2.14.0, CUDA 13.0, no extra index). Verified on `p1i` and batch `p1` (job 30522748: `SMOKE OK`, ready in 311 s). Set `#BSUB -M` equal to the per-slot `rusage[mem]`, because the site esub rejects more than 5% above usage. Keep `TMPDIR` short, because ZMQ socket paths are limited to 107 bytes.
+- Alternatives: nightly vLLM with a cu132 index (fragile, needs manual library paths; rejected); `-M` 1 GB above rusage per the older skill rule (rejected by esub); a non-root `examples/<x>/` project (cannot be submitted, since the env manifest reads the repo-root `uv.lock`; documented, not fixed).
+- Refs: #86.
+- Tags: hpc, vllm, p1, resources, esub, workflow.
