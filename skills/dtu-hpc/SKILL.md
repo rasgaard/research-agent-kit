@@ -120,4 +120,5 @@ hpc events [--unread] [--json] # agent-facing event feed
 - `references/sync.md` — code snapshots, HF data pinning, buckets, run manifests, result flow.
 - `references/queues.md` — queue parameters, template guidance, API-bound CPU jobs, smoke/batch tiers.
 - `references/monitoring.md` — `hpc watch`/`hpc events`, event schema, limits, removal path.
+- `references/vllm.md` — serving a model with vLLM on p1: happy path, pins, resource request, and the traps (ZMQ socket path, esub `-M` rule, env lock location).
 - `references/troubleshooting.md` — IPv6/DNS and login-node HF hangs, bucket-vs-repo errors, import races, walltime kills.
