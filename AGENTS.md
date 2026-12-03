@@ -1,6 +1,6 @@
 # AGENTS.md — reusable research template
 
-Contract v1.5 (2026-10-22).
+Contract v1.6 (2026-12-03).
 
 > Copy this file verbatim into other research repos — it contains no project-specific information. Anything specific to a repo (goals, stack, commands, file paths) lives in that repo's `README.md`; read it before starting work. This file is the collaboration contract between human and coding agent when working through GitHub (issues → branches → PRs). Keep it under ~150 lines: it loads every turn, so read-once material belongs in `skills/`, and stale rules get distilled, not appended.
 
@@ -56,6 +56,7 @@ Contract v1.5 (2026-10-22).
 - **Honest reporting.** State hypotheses, what you tried, and what failed. A negative result is a result. Flag uncertainty instead of guessing; distinguish observed vs. inferred.
 - **Write for returning readers.** The human dips in and out: open updates with a one-paragraph recap, expand shorthand on first use, keep headers/bullets/tables skimmable. On jargon-heavy projects keep a short project glossary and link it from `README.md` so re-entry takes minutes.
 - **Minimal diffs.** Edit existing files over creating new ones. Do not create docs, configs, or dependencies unprompted. Ask before adding a dependency.
+- **Leave no scratch behind.** Delete one-off venvs, scratch directories, caches, and temporary files you created for a check, smoke, or experiment. Shared storage is quota-limited and often unbacked; a leftover multi-GB test environment is a real cost to the next run. If the repo has a cleanup command, run it (dry-run first) before reporting back, and say what remains.
 - **No secrets.** Never commit tokens, keys, or personal data. Check `git status` / `git diff` before every commit.
 
 ## 3. Code conventions (Python / uv)
@@ -112,6 +113,7 @@ Checklist before requesting review:
 - [ ] Issue has a status comment linking the PR (posted immediately after opening it)
 - [ ] Branch cut from freshly pulled `main` (`git log` shows main tip as base)
 - [ ] PR file list read back — only this issue's work, clean `git status`
+- [ ] One-off scratch/env/test artefacts removed (or reported with the reason they remain)
 
 ## 5. What the agent should NOT do
 
