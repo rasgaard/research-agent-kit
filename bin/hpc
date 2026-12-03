@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import argparse
 import configparser
+import contextlib
+import fcntl
 import getpass
 import glob
 import hashlib
@@ -18,6 +20,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -361,11 +364,52 @@ def read_event_lines(root: Path) -> list[str]:
     return path.read_text(encoding="utf-8").splitlines()
 
 
+def atomic_write_text(path: Path, text: str) -> None:
+    """Write via a temp file in the same directory, then rename over `path`."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", text=True)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+        raise
+
+
 def append_event(root: Path, event: dict) -> None:
+    """Append one line atomically so concurrent watchers cannot interleave."""
     path = events_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(event, sort_keys=True) + "\n")
+    data = (json.dumps(event, sort_keys=True) + "\n").encode("utf-8")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    try:
+        os.write(fd, data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+@contextlib.contextmanager
+def watch_lock(root: Path):
+    """Hold an exclusive lock so only one watcher emits events per repo."""
+    path = git_dir(root) / "hpc" / "watch.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            die(f"another watcher is running for this repo ({path}); "
+                "stop it before starting a second")
+        yield
+    finally:
+        os.close(fd)
 
 
 def load_watch_state(root: Path) -> dict:
@@ -383,10 +427,8 @@ def load_watch_state(root: Path) -> dict:
 
 
 def save_watch_state(root: Path, state: dict) -> None:
-    path = watch_state_path(root)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n",
-                    encoding="utf-8")
+    atomic_write_text(watch_state_path(root),
+                      json.dumps(state, indent=2, sort_keys=True) + "\n")
 
 
 def parse_bjobs(text: str) -> dict[int, list[str]]:
@@ -602,31 +644,39 @@ def emit_event(root: Path, event: dict, notify: bool) -> None:
 
 def cmd_watch(host: str, args: argparse.Namespace) -> int:
     root = repo_root()
-    entries = read_ledger(root)
-    if not entries:
-        print("hpc: no jobs in ledger", file=sys.stderr)
-        return 0
-    ensure(host)
-    state = load_watch_state(root)
-    if args.once:
-        print(f"hpc: checking {len(entries)} ledger job(s) once", file=sys.stderr)
-    else:
-        print(f"hpc: watching {len(entries)} ledger job(s) every {args.interval}s; "
-              f"events: {events_path(root)}", file=sys.stderr)
-    try:
-        while True:
-            now = datetime.now(timezone.utc)
-            events = collect_watch_events(
-                host, entries, state, now,
-                max(0, args.stall_minutes) * 60, args.lookback_hours)
-            for event in events:
-                emit_event(root, event, args.notify)
-            save_watch_state(root, state)
-            if args.once:
-                break
-            time.sleep(max(1, args.interval))
-    except KeyboardInterrupt:
-        print("hpc: watcher stopped", file=sys.stderr)
+    with watch_lock(root):
+        entries = read_ledger(root)
+        if not entries:
+            print("hpc: no jobs in ledger", file=sys.stderr)
+            return 0
+        ensure(host)
+        state = load_watch_state(root)
+        if args.once:
+            print(f"hpc: checking {len(entries)} ledger job(s) once", file=sys.stderr)
+        else:
+            print(f"hpc: watching {len(entries)} ledger job(s) every {args.interval}s; "
+                  f"events: {events_path(root)}", file=sys.stderr)
+        watched = len(entries)
+        try:
+            while True:
+                # Re-read each poll so jobs submitted after startup are picked up.
+                entries = read_ledger(root)
+                if not args.once and len(entries) != watched:
+                    print(f"hpc: now watching {len(entries)} ledger job(s)",
+                          file=sys.stderr)
+                    watched = len(entries)
+                now = datetime.now(timezone.utc)
+                events = collect_watch_events(
+                    host, entries, state, now,
+                    max(0, args.stall_minutes) * 60, args.lookback_hours)
+                for event in events:
+                    emit_event(root, event, args.notify)
+                save_watch_state(root, state)
+                if args.once:
+                    break
+                time.sleep(max(1, args.interval))
+        except KeyboardInterrupt:
+            print("hpc: watcher stopped", file=sys.stderr)
     return 0
 
 
@@ -657,8 +707,7 @@ def cmd_events(_host: str, args: argparse.Namespace) -> int:
         else:
             print(format_event(event))
     if not args.all and not args.peek:
-        events_offset_path(root).parent.mkdir(parents=True, exist_ok=True)
-        events_offset_path(root).write_text(f"{len(lines)}\n", encoding="utf-8")
+        atomic_write_text(events_offset_path(root), f"{len(lines)}\n")
     return 0
 
 

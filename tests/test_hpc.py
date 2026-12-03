@@ -131,8 +131,7 @@ class HpcCliTest(unittest.TestCase):
             entry["submitted_at"] = submitted_at
         path.write_text(json.dumps(entry) + "\n")
 
-    def hpc(self, *args: str, extra_env: dict[str, str] | None = None,
-            cwd: Path | None = None) -> subprocess.CompletedProcess:
+    def hpc_env(self, extra_env: dict[str, str] | None = None) -> dict[str, str]:
         env = os.environ.copy()
         env.update({
             "HPC_CONFIG": str(self.config),
@@ -144,8 +143,13 @@ class HpcCliTest(unittest.TestCase):
             "PATH": f"{self.stub_bin}{os.pathsep}{env['PATH']}",
         })
         env.update(extra_env or {})
+        return env
+
+    def hpc(self, *args: str, extra_env: dict[str, str] | None = None,
+            cwd: Path | None = None) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, str(HPC), *args], cwd=cwd or self.repo,
-                              env=env, text=True, capture_output=True)
+                              env=self.hpc_env(extra_env), text=True,
+                              capture_output=True)
 
     def test_dirty_tree_is_refused(self) -> None:
         (self.repo / "train.py").write_text("print('changed')\n")
@@ -746,6 +750,85 @@ class HpcCliTest(unittest.TestCase):
         result = self.hpc("watch", "--once", "--stall-minutes", "30", extra_env=env)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(events.read_text().splitlines()), 1)
+
+    def test_watch_picks_up_job_added_after_start(self) -> None:
+        """A ledger row added while the watcher runs must be monitored."""
+        self.add_ledger(123)
+        bjobs = Path(self.tmp.name) / "bjobs.txt"
+        header = "JOBID USER STAT QUEUE FROM_HOST EXEC_HOST JOB_NAME SUBMIT_TIME\n"
+        bjobs.write_text(header + "123 tester RUN p1 host exec job now\n")
+        env = self.hpc_env({"HPC_TEST_BJOBS": str(bjobs)})
+        proc = subprocess.Popen(
+            [sys.executable, str(HPC), "watch", "--interval", "1"],
+            cwd=self.repo, env=env,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            time.sleep(1.0)
+            ledger = self.repo / ".git" / "hpc" / "jobs.jsonl"
+            with ledger.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps({
+                    "job_id": 124,
+                    "run_id": "20260101T000000Z-124",
+                    "run_dir": "/work3/tester/hpc/proj/jobs/20260101T000000Z-124",
+                }) + "\n")
+            bjobs.write_text(
+                header
+                + "123 tester RUN p1 host exec job now\n"
+                + "124 tester EXIT p1 host exec job now\n")
+            events = self.repo / ".git" / "hpc" / "events.jsonl"
+            deadline = time.time() + 10
+            found = False
+            while time.time() < deadline and not found:
+                if events.exists():
+                    for line in events.read_text().splitlines():
+                        try:
+                            event = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        if event.get("job_id") == 124 and event.get("event") == "failed":
+                            found = True
+                            break
+                if not found:
+                    time.sleep(0.2)
+            self.assertTrue(found, "watcher did not pick up job 124")
+        finally:
+            proc.terminate()
+            proc.wait(timeout=5)
+
+    def test_second_watcher_is_refused(self) -> None:
+        self.add_ledger()
+        bjobs = Path(self.tmp.name) / "bjobs.txt"
+        bjobs.write_text(
+            "JOBID USER STAT QUEUE FROM_HOST EXEC_HOST JOB_NAME SUBMIT_TIME\n"
+            "123 tester RUN p1 host exec job now\n")
+        env = self.hpc_env({"HPC_TEST_BJOBS": str(bjobs)})
+        proc = subprocess.Popen(
+            [sys.executable, str(HPC), "watch", "--interval", "1"],
+            cwd=self.repo, env=env,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            time.sleep(1.0)
+            result = self.hpc("watch", "--once", extra_env={"HPC_TEST_BJOBS": str(bjobs)})
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("another watcher is running", result.stderr)
+        finally:
+            proc.terminate()
+            proc.wait(timeout=5)
+
+    def test_watch_recovers_from_corrupt_state(self) -> None:
+        self.add_ledger()
+        state = self.repo / ".git" / "hpc" / "watch-state.json"
+        state.parent.mkdir(parents=True, exist_ok=True)
+        state.write_text("{not valid json")
+        bjobs = Path(self.tmp.name) / "bjobs.txt"
+        bjobs.write_text(
+            "JOBID USER STAT QUEUE FROM_HOST EXEC_HOST JOB_NAME SUBMIT_TIME\n"
+            "123 tester RUN p1 host exec job now\n")
+        result = self.hpc("watch", "--once",
+                          extra_env={"HPC_TEST_BJOBS": str(bjobs)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        saved = json.loads(state.read_text())
+        self.assertEqual(saved["jobs"]["123"]["status"], "RUN")
 
     def test_events_unread_and_peek(self) -> None:
         events = self.repo / ".git" / "hpc" / "events.jsonl"
