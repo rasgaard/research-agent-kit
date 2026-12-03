@@ -75,3 +75,11 @@ Older entries (2026-10-16 through 2026-10-23) moved verbatim to [`decisions-arch
 - Alternatives: leave it to individual project READMEs (recurred; rejected); make `hpc clean` automatic (deletion needs review; rejected); only document the commands (the commands existed and were not used; rejected).
 - Refs: #97.
 - Tags: hpc, scratch, cleanup, workflow, contract.
+
+## 2026-12-03 — Make kit feedback a standing agent habit
+
+- Context: agents worked around missing commands and outdated docs silently; the human had to ask "is there anything you would change?" to surface it.
+- Decision: contract v1.7 adds §1.9 "Notice and file improvements" with the exact self-question, triggers, and noise guardrails; every PR carries a `Kit friction:` line; the checklist requires it; a `kit-feedback` issue template ships in the kit and in the bootstrap templates.
+- Alternatives: rely on the human's retrospective question (reactive; rejected); a vague "be proactive" instruction (no trigger or slot; rejected); a separate feedback log file (another artefact to maintain; rejected).
+- Refs: #99.
+- Tags: workflow, github, feedback, template, contract.

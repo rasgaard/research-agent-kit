@@ -13,4 +13,6 @@ Figures: links to committed review figures, if any, each with a reading guide (w
 
 Notes: assumptions, limitations, follow-ups / new issues if scope grew.
 
+Kit friction: none | filed #<nr> | no access — <one line on what was missing>
+
 Review focus: what needs human eyes here vs what is routine green.
