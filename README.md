@@ -16,6 +16,7 @@ skills/dtu-hpc/              # optional: DTU LSF workflow (local-first, SHA-pinn
   references/                # auth, sync, queues, monitoring — verified DTU docs
 bin/hpc                      # stdlib CLI: init/login/ensure/doctor/sync-env/stage/shell/gpu/exec/submit/cancel/status/logs/pull/secret/watch/events
 examples/hf-smoke/           # uv + torch + transformers + datasets p1 job (verified)
+examples/vllm-p1/            # pinned vLLM 0.34.0 project + p1 serve smoke (verified)
 templates/                   # LSF job + smoke templates, ssh_config, config.ini
 tests/test_hpc.py            # stubbed CLI tests (no network)
 tests/test_bootstrap.py      # scaffold dry-run/layout tests
