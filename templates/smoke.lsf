@@ -5,9 +5,9 @@
 #BSUB -n 4
 #BSUB -gpu "num=1:mode=exclusive_process"
 # `rusage[mem]` is per slot (4 slots below = 24GB); `-M` is a
-# per-process kill limit and may exceed rusage by at most 1GB.
+# per-process kill limit and must stay within 5% of the per-slot rusage.
 #BSUB -R "rusage[mem=6GB]"
-#BSUB -M 7GB
+#BSUB -M 6GB
 #BSUB -W 0:10
 #BSUB -o {{RUN_DIR}}/logs/%J.out
 #BSUB -e {{RUN_DIR}}/logs/%J.err

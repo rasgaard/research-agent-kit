@@ -128,9 +128,10 @@ Request: `#BSUB -gpu "num=1:mode=exclusive_process"`. Extras: `-R "select[gpu32g
 # rusage[mem] is charged PER SLOT: 8 x 6 GB reserves 48 GB for the job.
 # Writing rusage[mem=32GB] here would reserve 256 GB and queue for hours.
 #BSUB -R "rusage[mem=6GB]"
-# -M is a per-process kill limit and may exceed the per-slot rusage by at most
-# 1 GB, or bsub aborts ("memory limit must not exceed the usage by more than 1GB").
-#BSUB -M 7GB
+# -M is a per-process kill limit and must stay within 5% of the per-slot rusage
+# (20GB -> 21GB is the boundary); setting -M equal to rusage is always safe.
+# bsub aborts ("memory limit must not exceed the usage by more than 5%").
+#BSUB -M 6GB
 #BSUB -W 4:00
 #BSUB -o {{RUN_DIR}}/logs/%J.out
 #BSUB -e {{RUN_DIR}}/logs/%J.err

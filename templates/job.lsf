@@ -11,9 +11,9 @@
 # `rusage[mem]` is charged per slot: with -n 8 below, this reserves
 # 48GB of host memory for the job. Size it as total/slots.
 #BSUB -R "rusage[mem=6GB]"
-# `-M` is a per-process kill limit and may exceed rusage by at most
-# 1GB, or bsub refuses the job outright.
-#BSUB -M 7GB
+# `-M` is a per-process kill limit and must stay within 5% of the per-slot
+# rusage (bsub refuses more). Setting it equal to rusage is always safe.
+#BSUB -M 6GB
 #BSUB -W 1:00
 #BSUB -o {{RUN_DIR}}/logs/%J.out
 #BSUB -e {{RUN_DIR}}/logs/%J.err
