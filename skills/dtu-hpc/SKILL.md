@@ -114,6 +114,7 @@ hpc events [--unread] [--json] # agent-facing event feed
 - Code is immutable per run: if you need a change, commit and submit a new job; do not edit `{{CODE_DIR}}`.
 - Data lives in `/work3/$USER` (not backed up) or a private HF repo pinned by revision; home is 30 GB and backed up. Run `hpc scratch` before a large run and after it; the quota is per user and per pool, and the cluster free space is not your allotment.
 - `hpc clean` is dry-run by default and only prunes the current repo's old `jobs/`, `interactive/`, and `env/` dirs. It never deletes datasets, checkpoints, HF cache, or venvs; see `references/scratch.md`.
+- **Clean up after yourself.** A smoke or interactive check often creates a one-off `uv venv`, scratch copy, or HF download; remove it before reporting. A test venv under `/work3/$USER/hpc/venvs/` is not a project venv. Run `hpc scratch`, then `hpc clean` (dry-run first), and state what you removed or left.
 - Large artefacts go to a private HF repo **or bucket** (`hf sync` / `hf buckets cp`); `hf upload --repo-type dataset` does not work on a bucket.
 - Pull metrics and logs with `hpc pull`; do not rsync gigabytes of checkpoints back.
 - The watcher is advisory: it never resubmits, kills, or merges. Check its events before acting on a job that may have failed.

@@ -67,3 +67,11 @@ Older entries (2026-10-16 through 2026-10-23) moved verbatim to [`decisions-arch
 - Alternatives: nightly vLLM with a cu132 index (fragile, needs manual library paths; rejected); `-M` 1 GB above rusage per the older skill rule (rejected by esub); a non-root `examples/<x>/` project (cannot be submitted, since the env manifest reads the repo-root `uv.lock`; documented, not fixed).
 - Refs: #86.
 - Tags: hpc, vllm, p1, resources, esub, workflow.
+
+## 2026-12-03 — Make scratch cleanup a standing agent rule
+
+- Context: agents left an 8.8 GiB one-off test venv and 84.6 GiB of run snapshots on `/work3`, which reached its 300 GiB quota. The kit had `hpc scratch`/`hpc clean` but no instruction to use them or to remove one-off environments.
+- Decision: contract v1.6 adds a §2 rule and a pre-review checklist item to delete one-off venvs, scratch dirs, caches, and temp files (or report why they remain). The DTU skill guardrails and `scratch.md` say how: `hpc scratch`, `hpc clean` dry-run first, `hf cache delete` for one-off models, and test venvs are not project venvs.
+- Alternatives: leave it to individual project READMEs (recurred; rejected); make `hpc clean` automatic (deletion needs review; rejected); only document the commands (the commands existed and were not used; rejected).
+- Refs: #97.
+- Tags: hpc, scratch, cleanup, workflow, contract.

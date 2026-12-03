@@ -114,6 +114,18 @@ find /dtu/p1/$USER/<project> -type f -size +1G -printf '%s\t%TY-%Tm-%Td\t%p\n' |
 Never bulk-delete a dataset or checkpoint directory you did not create; check
 the project README and `data.lock.json` first.
 
+## Hygiene: leave no scratch behind
+
+`AGENTS.md` §2 makes this a standing rule. On DTU it means:
+
+- Delete one-off venvs, scratch copies, and temp dirs you created for a smoke or
+  an interactive check. A test venv in `/work3/$USER/hpc/venvs/` is not a
+  project venv.
+- `hf cache delete <repo>` for models or datasets downloaded only for a one-off;
+  never bulk-delete a cache others may share.
+- `hpc clean` for the repo's old run snapshots (dry-run first).
+- Run `hpc scratch` after the work and report what you removed and what remains.
+
 ## Agent loop
 
 1. Before a large run, `hpc scratch --json`; refuse to start if the target quota
