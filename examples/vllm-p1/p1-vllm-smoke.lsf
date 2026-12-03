@@ -21,7 +21,7 @@ mkdir -p "$TMPDIR" "{{RUN_DIR}}/logs" "{{RUN_DIR}}/output"
 export PATH="$HOME/.local/bin:$PATH"
 export UV_PYTHON_DOWNLOADS=never
 export UV_CACHE_DIR="/work3/$USER/.cache/uv"
-export UV_PROJECT_ENVIRONMENT="/work3/$USER/hpc/venvs/vllm-p1-0340"
+export UV_PROJECT_ENVIRONMENT="{{VENV}}"
 export HF_HOME="/work3/$USER/hf"
 # Weights must already be in HF_HOME (cache on a compute node first, see sync.md).
 export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"

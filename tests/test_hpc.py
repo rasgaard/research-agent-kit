@@ -59,6 +59,7 @@ class HpcCliTest(unittest.TestCase):
               *"tail -F"*|*"tail -n"*) printf 'STUB-TAIL-OUTPUT\\n' ;;
               *"tmux"*) printf 'STUB-INTERACTIVE-OUTPUT\\n' ;;
               *"bpeek"*) printf 'STUB-BPEEK-OUTPUT\\n' ;;
+              *"stat -c %a"*) printf '600\\n' ;;
               *"printf"*) printf 'tester\\n/home/tester\\n' ;;
             esac
             if [ "${HPC_TEST_ROOT_RO:-0}" = 1 ]; then
@@ -93,21 +94,24 @@ class HpcCliTest(unittest.TestCase):
         subprocess.run(["git", *args], cwd=self.repo, check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    def env_input_sha(self) -> str:
+    def env_input_sha(self, prefix: str = "") -> str:
         material = ""
+        base = self.repo / prefix if prefix else self.repo
         for name in ("pyproject.toml", "uv.lock", ".python-version", "uv.toml"):
-            path = self.repo / name
+            path = base / name
             if path.is_file():
                 digest = hashlib.sha256(path.read_bytes()).hexdigest()
                 material += f"{name}\0{digest}\n"
         return hashlib.sha256(material.encode()).hexdigest()
 
     def write_env_manifest(self, lock_sha: str | None = None,
-                           venv: str = "/work3/tester/hpc/venvs/proj") -> None:
+                           venv: str = "/work3/tester/hpc/venvs/proj",
+                           prefix: str = "") -> None:
+        base = self.repo / prefix if prefix else self.repo
         lock_sha = lock_sha or hashlib.sha256(
-            (self.repo / "uv.lock").read_bytes()).hexdigest()
+            (base / "uv.lock").read_bytes()).hexdigest()
         self.env_manifest.write_text(json.dumps({
-            "input_sha256": self.env_input_sha(),
+            "input_sha256": self.env_input_sha(prefix),
             "lock_sha256": lock_sha,
             "sha": "deadbeef",
             "venv": venv,
@@ -120,6 +124,23 @@ class HpcCliTest(unittest.TestCase):
         (self.repo / "job.lsf").write_text(textwrap.dedent(content))
         self.git("add", "job.lsf")
         self.git("commit", "-qm", "job")
+
+    def add_subproject(self, name: str = "sub") -> Path:
+        sub = self.repo / name
+        sub.mkdir(parents=True, exist_ok=True)
+        (sub / "pyproject.toml").write_text('[project]\nname = "subproj"\n')
+        (sub / "uv.lock").write_text("version = 1\n")
+        (sub / ".python-version").write_text("3.12\n")
+        (sub / "job.lsf").write_text(textwrap.dedent(f"""\
+            #BSUB -q p1
+            #BSUB -J {{{{JOB_NAME}}}}
+            cd "{{{{CODE_DIR}}}}/{name}"
+            echo "sha={{{{SHA}}}}"
+            echo "venv={{{{VENV}}}}"
+            """))
+        self.git("add", ".")
+        self.git("commit", "-qm", "subproject")
+        return sub
 
     def add_ledger(self, job_id: int = 123, submitted_at: str | None = None,
                    run_dir: str | None = None, host: str | None = None) -> None:
@@ -183,6 +204,41 @@ class HpcCliTest(unittest.TestCase):
         log = self.log.read_text()
         self.assertIn("tar -xzf", log)
         self.assertIn("bsub", log)
+
+    def test_submit_subdirectory_project_uses_own_venv(self) -> None:
+        self.add_subproject("sub")
+        result = self.hpc("submit", "sub/job.lsf", "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("/work3/<user>/hpc/venvs/proj-sub", result.stdout)
+        self.assertIn('/code/sub"', result.stdout)
+
+    def test_submit_subdirectory_project_records_project(self) -> None:
+        self.add_subproject("sub")
+        self.write_env_manifest(venv="/work3/tester/hpc/venvs/proj-sub",
+                                prefix="sub")
+        result = self.hpc("submit", "sub/job.lsf")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        entry = json.loads(
+            (self.repo / ".git" / "hpc" / "jobs.jsonl").read_text().strip())
+        self.assertEqual(entry["project"], "sub")
+        self.assertTrue(entry["venv"].endswith("/proj-sub"))
+
+    def test_sync_env_uses_subdirectory_project(self) -> None:
+        self.add_subproject("sub")
+        result = self.hpc("sync-env", "--project-root", "sub")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("/proj-sub", result.stdout)
+        log = self.log.read_text()
+        self.assertIn('cd "$1/$2"', log)
+        self.assertIn("proj-sub", log)
+
+    def test_doctor_uses_subdirectory_project(self) -> None:
+        self.add_subproject("sub")
+        self.write_env_manifest(venv="/work3/tester/hpc/venvs/proj-sub",
+                                prefix="sub")
+        result = self.hpc("doctor", "--project-root", "sub")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("proj-sub", result.stdout)
 
     def test_dry_run_needs_no_ssh_and_renders_placeholders(self) -> None:
         result = self.hpc("submit", "job.lsf", "--dry-run")
