@@ -83,3 +83,11 @@ Older entries (2026-10-16 through 2026-10-23) moved verbatim to [`decisions-arch
 - Alternatives: rely on the human's retrospective question (reactive; rejected); a vague "be proactive" instruction (no trigger or slot; rejected); a separate feedback log file (another artefact to maintain; rejected).
 - Refs: #99.
 - Tags: workflow, github, feedback, template, contract.
+
+## 2026-12-03 — Drop the per-PR Kit friction line
+
+- Context: v1.7 added a mandatory `Kit friction:` line to every PR; the maintainer judged it too heavy for routine PRs and preferred the opt-in feedback route.
+- Decision: contract v1.8 removes the line and the checklist item. §1.9 keeps the self-question and triggers; the `kit-feedback` issue template and label stay. Without tooling-repo access, the agent tells the human in the thread.
+- Alternatives: keep the line only on agent-authored PRs (still noisy; rejected); drop the feedback rule entirely (loses the useful part; rejected).
+- Refs: #99, #101; PR #100.
+- Tags: workflow, github, feedback, template, contract.

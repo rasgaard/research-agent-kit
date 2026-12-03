@@ -1,6 +1,6 @@
 # AGENTS.md — reusable research template
 
-Contract v1.7 (2026-12-03).
+Contract v1.8 (2026-12-03).
 
 > Copy this file verbatim into other research repos — it contains no project-specific information. Anything specific to a repo (goals, stack, commands, file paths) lives in that repo's `README.md`; read it before starting work. This file is the collaboration contract between human and coding agent when working through GitHub (issues → branches → PRs). Keep it under ~150 lines: it loads every turn, so read-once material belongs in `skills/`, and stale rules get distilled, not appended.
 
@@ -40,7 +40,7 @@ Contract v1.7 (2026-12-03).
 
     Pruning: keep entries and rows short; if `decisions.md` passes ~100 lines, distill stale entries into topic summaries via a follow-up issue.
 
-9. **Notice and file improvements.** Keep a short note of friction: a command you had to work around, docs that contradicted behaviour, a repeated manual step, or a failure the tooling should have caught. Before you report back, ask yourself: *Given my experience with this kit, is there anything I would change or add?* If yes and it is not a one-off project bug, search the tooling repo's issues, then either file one short issue (what you did, what happened, the cost, a proposed fix) or open a docs PR under the normal branch/PR rules. If you have no access to the tooling repo, say so in the PR's `Kit friction:` line. One issue per problem; no speculative feature lists.
+9. **Notice and file improvements.** Keep a short note of friction: a command you had to work around, docs that contradicted behaviour, a repeated manual step, or a failure the tooling should have caught. Before you report back, ask yourself: *Given my experience with this kit, is there anything I would change or add?* If yes and it is not a one-off project bug, search the tooling repo's issues, then either file one short issue (what you did, what happened, the cost, a proposed fix) or open a docs PR under the normal branch/PR rules. If you have no access to the tooling repo, tell the human in the issue or PR thread. One issue per problem; no speculative feature lists.
 
 ### Issues vs PRs
 
@@ -87,7 +87,6 @@ Figures: blob-page links to committed review figures, if any, each with a
 reading guide (what each series is + sample sizes, legend definitions, and
 explicit caveats on unvalidated points).
 Notes: assumptions, limitations, follow-ups / new issues if scope grew.
-Kit friction: none | filed #<nr> | no access — <one line on what was missing>
 Review focus: what needs human eyes here vs what is routine green (so review
 effort lands where it matters, not on autopilot).
 ```
@@ -117,7 +116,6 @@ Checklist before requesting review:
 - [ ] Branch cut from freshly pulled `main` (`git log` shows main tip as base)
 - [ ] PR file list read back — only this issue's work, clean `git status`
 - [ ] One-off scratch/env/test artefacts removed (or reported with the reason they remain)
-- [ ] Kit friction noted: none / filed #N / no access (see §1.9)
 
 ## 5. What the agent should NOT do
 
