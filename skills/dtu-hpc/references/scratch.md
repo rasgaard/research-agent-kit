@@ -125,8 +125,15 @@ the project README and `data.lock.json` first.
 
 ## Observed 2026-12-03
 
-- `/work3/roraa`: quota **286.2 / 300 GiB (95%, pool 6)**, `hf/` 91 GiB,
-  `home/.vscode-server` 7.5 GiB; a full `du` of `hpc/` exceeded 90 s.
-- `/dtu/p1/roraa`: **86 / 500 GB (17%)**, almost all in `patientsim-scratch/`.
+- `/work3/roraa`: quota **299.9 / 300 GiB (100%, pool 6)**; `hf/` 90.6 GiB;
+  `hpc/inkling-2-mini-compression` 84.9 GiB, of which `jobs/` is 84.6 GiB.
+- `hpc clean --remote-root /work3/roraa/hpc/inkling-2-mini-compression
+  --whole --older-than 0 --keep 3` (dry-run) found **43 old runs, 40.9 GiB
+  reclaimable**; the newest 3 runs held the rest.
+- `/dtu/p1/roraa`: **86 / 500 GB (17%)**, almost all in `patientsim-scratch/`
+  (about 42 GiB of it large HF blobs under a project-local `hf/` cache).
 - Cluster filesystems were 52% (`/work3`) and 59% (`/dtu/p1`) full, which is not
   the user's quota.
+
+This is exactly the pattern to look for: a project's `jobs/` holds model
+checkpoints, and the quota is consumed by a handful of recent runs.

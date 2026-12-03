@@ -145,10 +145,15 @@ class HpcCliTest(unittest.TestCase):
         self.git("commit", "-qm", "subproject")
         return sub
 
-    def clean_fixture(self, entries: list[tuple[float, int, int, str]]) -> Path:
+    def clean_fixture(self, entries: list[tuple[float, int, int, str]],
+                      unsized: list[tuple[float, str]] | None = None) -> Path:
         lines = ["__HPC_CLEAN_LIST__"]
         for mtime, total, code, path in entries:
-            lines.append(f"ENTRY\t{mtime}\t{total}\t{code}\t{path}")
+            lines.append(f"ENTRY\t{mtime}\t{path}")
+            lines.append(f"SIZE\t{total}\t{path}")
+            lines.append(f"CODE\t{code}\t{path}/code")
+        for mtime, path in unsized or []:
+            lines.append(f"ENTRY\t{mtime}\t{path}")
         fixture = Path(self.tmp.name) / "clean-list.txt"
         fixture.write_text("\n".join(lines) + "\n")
         return fixture
@@ -1069,6 +1074,16 @@ class HpcCliTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("evil", result.stdout)
         self.assertNotIn("20260101T000000Z-123", result.stdout)
+
+    def test_clean_reports_unsized_entries(self) -> None:
+        now = int(time.time())
+        path = "/work3/tester/hpc/proj/jobs/20261001T000000Z-unsized"
+        fixture = self.clean_fixture([], unsized=[(now - 30 * 86400, path)])
+        result = self.hpc("clean", "--keep", "0", "--older-than", "14",
+                          extra_env={"HPC_TEST_CLEAN_LIST": str(fixture)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("could not be sized", result.stdout)
+        self.assertIn("20261001T000000Z-unsized", result.stdout)
 
     def test_events_unread_and_peek(self) -> None:
         events = self.repo / ".git" / "hpc" / "events.jsonl"
