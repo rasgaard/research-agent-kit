@@ -61,6 +61,9 @@ class HpcCliTest(unittest.TestCase):
               *"bpeek"*) printf 'STUB-BPEEK-OUTPUT\\n' ;;
               *"printf"*) printf 'tester\\n/home/tester\\n' ;;
             esac
+            if [ "${HPC_TEST_ROOT_RO:-0}" = 1 ]; then
+              case "$*" in *mktemp*) exit 1 ;; esac
+            fi
             [ "${HPC_TEST_STALE:-0}" = 1 ] && exit 255
             exit 0
             """))
@@ -119,7 +122,7 @@ class HpcCliTest(unittest.TestCase):
         self.git("commit", "-qm", "job")
 
     def add_ledger(self, job_id: int = 123, submitted_at: str | None = None,
-                   run_dir: str | None = None) -> None:
+                   run_dir: str | None = None, host: str | None = None) -> None:
         path = self.repo / ".git" / "hpc" / "jobs.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
         entry = {
@@ -129,6 +132,8 @@ class HpcCliTest(unittest.TestCase):
         }
         if submitted_at:
             entry["submitted_at"] = submitted_at
+        if host:
+            entry["host"] = host
         path.write_text(json.dumps(entry) + "\n")
 
     def hpc_env(self, extra_env: dict[str, str] | None = None) -> dict[str, str]:
@@ -174,6 +179,7 @@ class HpcCliTest(unittest.TestCase):
         self.assertEqual(entry["env_synced_at"], "2026-10-22T00:00:00+00:00")
         self.assertEqual(entry["uv_version"], "uv 0.8.0")
         self.assertEqual(entry["python_version"], "Python 3.12.0")
+        self.assertEqual(entry["host"], "test")
         log = self.log.read_text()
         self.assertIn("tar -xzf", log)
         self.assertIn("bsub", log)
@@ -621,6 +627,31 @@ class HpcCliTest(unittest.TestCase):
         result = self.hpc("logs", "123", cwd=Path(self.tmp.name))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("STUB-BPEEK-OUTPUT", result.stdout)
+
+    def test_logs_use_recorded_host(self) -> None:
+        """A job submitted to another host must be read there, with a warning."""
+        self.add_ledger(host="other")
+        names = Path(self.tmp.name) / "log-names"
+        names.write_text("123.out\n")
+        result = self.hpc("logs", "123",
+                          extra_env={"HPC_TEST_LOG_NAMES": str(names)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("was submitted to 'other'", result.stderr)
+        self.assertIn("other", self.log.read_text())
+
+    def test_pull_uses_recorded_host(self) -> None:
+        self.add_ledger(host="other")
+        destination = Path(self.tmp.name) / "pull"
+        result = self.hpc("pull", "123", "--dest", str(destination))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("was submitted to 'other'", result.stderr)
+        self.assertIn("other:", self.log.read_text())
+
+    def test_doctor_checks_remote_root_is_writable(self) -> None:
+        result = self.hpc("doctor", extra_env={"HPC_TEST_ROOT_RO": "1"})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("FAIL", result.stdout)
+        self.assertIn("remote root", result.stdout)
 
     def test_logs_missing_is_actionable(self) -> None:
         self.add_ledger()

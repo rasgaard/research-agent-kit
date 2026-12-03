@@ -345,6 +345,18 @@ def find_job(root: Path, job_id: str) -> Optional[dict]:
     return None
 
 
+def entry_host(entry: dict, default: str) -> str:
+    """Use the host recorded at submit time; warn if the config host changed."""
+    recorded = entry.get("host")
+    if not recorded:
+        return default
+    if recorded != default:
+        print(f"hpc: warning: job {entry.get('job_id')} was submitted to "
+              f"{recorded!r}, not the configured {default!r}; using {recorded!r}",
+              file=sys.stderr)
+    return recorded
+
+
 def events_path(root: Path) -> Path:
     return git_dir(root) / "hpc" / "events.jsonl"
 
@@ -1590,6 +1602,7 @@ def cmd_submit(host: str, args: argparse.Namespace) -> int:
         "uv_version": manifest.get("uv_version"),
         "python_version": manifest.get("python_version"),
         "submitted_at": datetime.now(timezone.utc).isoformat(),
+        "host": host,
     }
     append_ledger(root, entry)
     print(f"hpc: submitted job {job_id} ({entry['queue']}) from {branch}@{sha[:8]}")
@@ -1788,9 +1801,11 @@ def log_file_names(names: list[str], job_id: str, index: Optional[int]) -> list[
 
 
 def cmd_logs(host: str, args: argparse.Namespace) -> int:
-    ensure(host)
     root = optional_repo_root()
     entry = find_job(root, args.job_id) if root else None
+    if entry:
+        host = entry_host(entry, host)
+    ensure(host)
     if not entry:
         if args.follow or args.index is not None:
             die(f"job {args.job_id} not in the local ledger; cannot locate its logs")
@@ -1823,6 +1838,7 @@ def cmd_pull(host: str, args: argparse.Namespace) -> int:
     if any(char.isspace() for char in run_dir):
         die(f"run dir {run_dir!r} contains whitespace; openrsync cannot protect "
             "remote paths")
+    host = entry_host(entry, host)
     ensure(host)
     destination = Path(args.dest).expanduser() if args.dest else root / "runs" / entry["run_id"]
     destination.mkdir(parents=True, exist_ok=True)
@@ -1844,15 +1860,18 @@ def cmd_cancel(host: str, args: argparse.Namespace) -> int:
     """bkill a job (login shell, so LSF is on PATH) and note it in the ledger."""
     if not args.job_id.isdigit():
         die(f"invalid job id {args.job_id!r}")
+    root = optional_repo_root()
+    entry = find_job(root, args.job_id) if root else None
+    if entry:
+        host = entry_host(entry, host)
     ensure(host)
     result = ssh_login(host, 'bkill "$1"', [args.job_id])
     sys.stdout.write(result.stdout)
     sys.stderr.write(result.stderr)
     if result.returncode != 0:
         return result.returncode
-    root = optional_repo_root()
-    if root is not None and find_job(root, args.job_id):
-        append_ledger(root, {**find_job(root, args.job_id),
+    if entry:
+        append_ledger(root, {**entry,
                              "cancelled_at": datetime.now(timezone.utc).isoformat()})
     return 0
 
@@ -1882,7 +1901,9 @@ def cmd_doctor(host: str, _args: argparse.Namespace) -> int:
     user, home = remote_env(host)
     checks.append(("remote user", bool(user), user))
     base = remote_root(host, config, root)
-    result = ssh(host, [f"test -d {shlex.quote(base)} || mkdir -p {shlex.quote(base)}"])
+    quoted = shlex.quote(base)
+    result = ssh(host, [f"mkdir -p {quoted} && "
+                        f"tmp=$(mktemp {quoted}/.hpc-write.XXXXXX) && rm -f \"$tmp\""])
     checks.append((f"remote root {base}", result.returncode == 0, "writable"))
     for name in ("bsub", "bstat", "rsync", "uv"):
         probe = ssh_login(host, f"command -v {name} >/dev/null 2>&1")
