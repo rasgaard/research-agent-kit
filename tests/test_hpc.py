@@ -46,6 +46,9 @@ class HpcCliTest(unittest.TestCase):
               *"-O check"*)
                 [ "${HPC_TEST_DEAD:-0}" = 1 ] && exit 1
                 exit 0 ;;
+              *"__HPC_SCRATCH__"*) [ -n "${HPC_TEST_SCRATCH:-}" ] && cat "$HPC_TEST_SCRATCH" ;;
+              *"__HPC_CLEAN_LIST__"*) [ -n "${HPC_TEST_CLEAN_LIST:-}" ] && cat "$HPC_TEST_CLEAN_LIST" ;;
+              *"__HPC_CLEAN_APPLY__"*) [ -n "${HPC_TEST_CLEAN_APPLY:-}" ] && cat "$HPC_TEST_CLEAN_APPLY" ;;
               *"bsub"*) printf 'Job <123> is submitted to queue <gpua100>.\\n' ;;
               *"-json"*) [ -n "${HPC_TEST_BJOBS:-}" ] && cat "$HPC_TEST_BJOBS" ;;
               *"hpc-env.json"*) [ -n "${HPC_TEST_ENV_MANIFEST:-}" ] && cat "$HPC_TEST_ENV_MANIFEST" ;;
@@ -141,6 +144,14 @@ class HpcCliTest(unittest.TestCase):
         self.git("add", ".")
         self.git("commit", "-qm", "subproject")
         return sub
+
+    def clean_fixture(self, entries: list[tuple[float, int, int, str]]) -> Path:
+        lines = ["__HPC_CLEAN_LIST__"]
+        for mtime, total, code, path in entries:
+            lines.append(f"ENTRY\t{mtime}\t{total}\t{code}\t{path}")
+        fixture = Path(self.tmp.name) / "clean-list.txt"
+        fixture.write_text("\n".join(lines) + "\n")
+        return fixture
 
     def add_ledger(self, job_id: int = 123, submitted_at: str | None = None,
                    run_dir: str | None = None, host: str | None = None) -> None:
@@ -916,6 +927,148 @@ class HpcCliTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         saved = json.loads(state.read_text())
         self.assertEqual(saved["jobs"]["123"]["status"], "RUN")
+
+    def test_scratch_reports_pressure_consumers_and_files(self) -> None:
+        now = int(time.time())
+        fixture = textwrap.dedent(f"""\
+            __HPC_SCRATCH__
+            ROOT\t/work3/tester
+            DF
+            beegfs_nodev 1000000000000 900000000000 100000000000 90% /work3
+            DU
+            97710505984\t/work3/tester/hf
+            5368709120\t/work3/tester/hpc
+            103079215104\t/work3/tester
+            KIT
+            4294967296\t/work3/tester/hpc/proj
+            1073741824\t/work3/tester/hpc/proj/jobs
+            FILES
+            {now}\t3221225472\t/work3/tester/big.bin
+            END
+            ROOT\t/dtu/p1/tester
+            DF
+            fs 60000000000000 36000000000000 24000000000000 60% /dtu/p1
+            DU
+            92341796864\t/dtu/p1/tester/patientsim-scratch
+            92341796864\t/dtu/p1/tester
+            KIT
+            FILES
+            END
+            QUOTA_WORK3
+            Lenovo (NVMEs, storagepool 6):
+                  name | id || used | hard || used | hard
+            --------------|------||------------|------------||---------|---------
+                     tester|217776||  286.21 GiB|  300.00 GiB||   691640| 20000000
+            QUOTA_P1
+            You are using 86.0G of 500G quota
+            """)
+        fixture_path = Path(self.tmp.name) / "scratch.txt"
+        fixture_path.write_text(fixture)
+        result = self.hpc("scratch",
+                          extra_env={"HPC_TEST_SCRATCH": str(fixture_path)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("/work3/tester", result.stdout)
+        self.assertIn("91.0 GiB", result.stdout)
+        self.assertIn("(95%) CRITICAL", result.stdout)
+        self.assertIn("kit projects:", result.stdout)
+        self.assertIn("/work3/tester/hpc/proj", result.stdout)
+        self.assertIn("jobs/", result.stdout)
+        self.assertIn("big.bin", result.stdout)
+        self.assertIn("[review]", result.stdout)
+        self.assertIn("86.0 GiB / 500.0 GiB", result.stdout)
+        self.assertIn("(17%) ok", result.stdout)
+
+    def test_scratch_json(self) -> None:
+        fixture = textwrap.dedent("""\
+            __HPC_SCRATCH__
+            ROOT\t/work3/tester
+            DF
+            fs 100 90 10 90% /work3
+            DU
+            90\t/work3/tester/hf
+            KIT
+            FILES
+            END
+            QUOTA_WORK3
+            QUOTA_P1
+            """)
+        fixture_path = Path(self.tmp.name) / "scratch.txt"
+        fixture_path.write_text(fixture)
+        result = self.hpc("scratch", "--json",
+                          extra_env={"HPC_TEST_SCRATCH": str(fixture_path)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["roots"][0]["path"], "/work3/tester")
+        self.assertEqual(data["roots"][0]["du"][0]["bytes"], 90)
+        self.assertEqual(data["roots"][0]["df"]["size"], 100)
+
+    def test_clean_dry_run_keeps_newest(self) -> None:
+        now = int(time.time())
+        gib = 1024 ** 3
+        base = "/work3/tester/hpc/proj"
+        fixture = self.clean_fixture([
+            (now - 30 * 86400, 10 * gib, 2 * gib,
+             f"{base}/jobs/20261001T000000Z-aaaaaaaa"),
+            (now - 60 * 86400, 20 * gib, 5 * gib,
+             f"{base}/jobs/20260901T000000Z-bbbbbbbb"),
+            (now - 1 * 86400, 1 * gib, 1 * gib,
+             f"{base}/jobs/20261202T000000Z-cccccccc"),
+            (now - 40 * 86400, 3 * gib, 0,
+             f"{base}/interactive/20261020T000000Z-dddddddd"),
+            (now - 40 * 86400, 4 * gib, 0,
+             f"{base}/env/20261020T000000Z-eeeeeeee"),
+        ])
+        result = self.hpc("clean", "--keep", "0", "--older-than", "14",
+                          extra_env={"HPC_TEST_CLEAN_LIST": str(fixture)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("delete code/", result.stdout)
+        self.assertIn("delete run dir", result.stdout)
+        self.assertIn("14.0 GiB reclaimable", result.stdout)
+        self.assertNotIn("cccccccc", result.stdout)
+        self.assertNotIn("rm -rf", self.log.read_text())
+
+    def test_clean_apply_jobs_deletes_code_only(self) -> None:
+        now = int(time.time())
+        base = "/work3/tester/hpc/proj"
+        old = f"{base}/jobs/20261001T000000Z-aaaaaaaa"
+        fixture = self.clean_fixture([
+            (now - 30 * 86400, 10 * 1024 ** 3, 2 * 1024 ** 3, old),
+        ])
+        result = self.hpc("clean", "--keep", "0", "--older-than", "14",
+                          "--apply",
+                          extra_env={"HPC_TEST_CLEAN_LIST": str(fixture)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        log = self.log.read_text()
+        self.assertIn(f"rm -rf -- {old}/code", log)
+        self.assertNotIn(f"rm -rf -- {old} &&", log)
+
+    def test_clean_whole_deletes_run_dir(self) -> None:
+        now = int(time.time())
+        base = "/work3/tester/hpc/proj"
+        old = f"{base}/jobs/20261001T000000Z-aaaaaaaa"
+        fixture = self.clean_fixture([
+            (now - 30 * 86400, 10 * 1024 ** 3, 2 * 1024 ** 3, old),
+        ])
+        result = self.hpc("clean", "--keep", "0", "--older-than", "14",
+                          "--whole", "--apply",
+                          extra_env={"HPC_TEST_CLEAN_LIST": str(fixture)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"rm -rf -- {old} &&", self.log.read_text())
+
+    def test_clean_skips_unsafe_and_active_entries(self) -> None:
+        now = int(time.time())
+        gib = 1024 ** 3
+        base = "/work3/tester/hpc/proj"
+        self.add_ledger(123)
+        fixture = self.clean_fixture([
+            (now - 40 * 86400, gib, gib, "/tmp/evil/jobs/20260101T000000Z-x"),
+            (now - 40 * 86400, gib, gib, f"{base}/jobs/20260101T000000Z-123"),
+        ])
+        result = self.hpc("clean", "--keep", "0", "--older-than", "14",
+                          extra_env={"HPC_TEST_CLEAN_LIST": str(fixture)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("evil", result.stdout)
+        self.assertNotIn("20260101T000000Z-123", result.stdout)
 
     def test_events_unread_and_peek(self) -> None:
         events = self.repo / ".git" / "hpc" / "events.jsonl"

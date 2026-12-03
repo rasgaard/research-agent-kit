@@ -75,6 +75,8 @@ hpc status [id] [--hosts] [--detail]  # compact table; --hosts adds exec/from; -
 hpc cancel <id>            # bkill (login shell) + mark cancelled in the ledger
 hpc logs <id> [-f] [--index N]  # tail per-element logs for arrays
 hpc pull <id> [--dest D] [--include-code]  # rsync; code/ is skipped by default
+hpc scratch [--json] [--root P]... [--top N] [--large-gb G] [--timeout S]  # quota, top consumers, large files
+hpc clean [--keep N] [--older-than D] [--whole] [--apply] [--json]  # prune old snapshots; dry-run by default
 hpc watch [--once] [--notify]  # poll ledger jobs and write events (60 s loop)
 hpc events [--unread] [--json] # agent-facing event feed
 ```
@@ -110,7 +112,8 @@ hpc events [--unread] [--json] # agent-facing event feed
 - Queues are shared: keep at most one smoke/pilot job in flight; check `hpc status` and the ledger before submitting, and `hpc cancel <id>` duplicates. Never kill a pending/running job solely to chase a shorter queue.
 - Never put tokens, keys, or the DTU password in the repo or job scripts. Local `export` does not cross `hpc submit`; use `hpc secret set NAME` (or `--project`), then source `{{SECRETS}}` and `{{PROJECT_SECRETS}}` in the job (see `references/sync.md`). Project scoping is organizational, not an access boundary.
 - Code is immutable per run: if you need a change, commit and submit a new job; do not edit `{{CODE_DIR}}`.
-- Data lives in `/work3/$USER` (not backed up) or a private HF repo pinned by revision; home is 30 GB and backed up.
+- Data lives in `/work3/$USER` (not backed up) or a private HF repo pinned by revision; home is 30 GB and backed up. Run `hpc scratch` before a large run and after it; the quota is per user and per pool, and the cluster free space is not your allotment.
+- `hpc clean` is dry-run by default and only prunes the current repo's old `jobs/`, `interactive/`, and `env/` dirs. It never deletes datasets, checkpoints, HF cache, or venvs; see `references/scratch.md`.
 - Large artefacts go to a private HF repo **or bucket** (`hf sync` / `hf buckets cp`); `hf upload --repo-type dataset` does not work on a bucket.
 - Pull metrics and logs with `hpc pull`; do not rsync gigabytes of checkpoints back.
 - The watcher is advisory: it never resubmits, kills, or merges. Check its events before acting on a job that may have failed.
@@ -123,4 +126,5 @@ hpc events [--unread] [--json] # agent-facing event feed
 - `references/queues.md` — queue parameters, template guidance, API-bound CPU jobs, smoke/batch tiers.
 - `references/monitoring.md` — `hpc watch`/`hpc events`, event schema, limits, removal path.
 - `references/vllm.md` — serving a model with vLLM on p1: happy path, pins, resource request, and the traps (ZMQ socket path, esub `-M` rule, env lock location).
+- `references/scratch.md` — quotas vs cluster free space, `hpc scratch` overview, and `hpc clean`'s dry-run-first cleanup and safety guards.
 - `references/troubleshooting.md` — IPv6/DNS and login-node HF hangs, bucket-vs-repo errors, import races, walltime kills.

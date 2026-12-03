@@ -162,5 +162,5 @@ Every `hpc submit` adds a full `code/` snapshot and a run directory; every `hpc 
 - Cost is the **tracked** repo size, not data: `.git`, venvs, `runs/`, and gitignored data are not shipped. The kit is ~69–293 KB per snapshot; 10k jobs is only ~1–3 GB.
 - Large tracked files are the failure mode: a 100 MB tracked artefact costs 100 MB per submission. Keep data in HF/`/dtu/p1` and gitignore it.
 - Logs, checkpoints, and run outputs usually dominate; `hpc pull` copies them locally but does not remove the remote copy.
-- Before a large sweep: pull results, then remove old `jobs/<run_id>/` and `interactive/<timestamp>-<sha>/` directories manually. Keep the ledger and SHA; code is reproducible from git.
-- A future `hpc clean` should dry-run by default, keep the newest N jobs, and optionally delete only `code/` while preserving logs. Not implemented yet.
+- Before a large sweep: pull results, then prune old snapshots with `hpc clean` (dry-run by default; keeps the newest N and old `code/` only while preserving logs). Keep the ledger and SHA; code is reproducible from git.
+- For the whole account, `hpc scratch` shows quota, top consumers, and large files across `/work3/$USER` and `/dtu/p1/$USER`; see `scratch.md`.
