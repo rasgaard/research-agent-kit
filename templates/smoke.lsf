@@ -1,7 +1,7 @@
 #!/bin/sh
 # Plumbing pilot: proves code shipping, GPU allocation, and log/result pull.
-#BSUB -q gpua100
-#BSUB -J smoke
+#BSUB -q p1
+#BSUB -J {{JOB_NAME}}
 #BSUB -n 4
 #BSUB -gpu "num=1:mode=exclusive_process"
 # `rusage[mem]` is per slot (4 slots below = 24GB); `-M` is a
