@@ -74,10 +74,10 @@ def repo_root() -> Path:
 ENV_INPUT_FILES = ("pyproject.toml", "uv.lock", ".python-version", "uv.toml")
 
 
-def head_file_sha256(root: Path, sha: str, name: str) -> Optional[str]:
-    """Hash a file from a commit (not the working tree)."""
+def head_file_sha256(root: Path, sha: str, path: str) -> Optional[str]:
+    """Hash a repo-relative file from a commit (not the working tree)."""
     result = subprocess.run(
-        ["git", "show", f"{sha}:{name}"],
+        ["git", "show", f"{sha}:{path}"],
         cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     )
     if result.returncode != 0:
@@ -85,9 +85,53 @@ def head_file_sha256(root: Path, sha: str, name: str) -> Optional[str]:
     return hashlib.sha256(result.stdout).hexdigest()
 
 
-def head_env_inputs(root: Path, sha: str) -> tuple[Optional[str], dict[str, Optional[str]]]:
+def project_rel(root: Path, project: Optional[Path]) -> str:
+    """Repo-relative POSIX path of a project root; '.' for the repo root."""
+    if project is None:
+        return "."
+    try:
+        rel = project.resolve().relative_to(root.resolve())
+    except ValueError:
+        return "."
+    return "." if rel == Path(".") else rel.as_posix()
+
+
+def project_venv_key(root: Path, project: Optional[Path]) -> str:
+    """Stable venv name; the repo name for the root, a suffixed name in subdirs."""
+    rel = project_rel(root, project)
+    if rel == ".":
+        return root.name
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", rel).strip("-._")
+    return f"{root.name}-{slug}" if slug else root.name
+
+
+def resolve_project(root: Path, hint: Optional[Path] = None) -> Path:
+    """Nearest directory at or above `hint` holding a Python project."""
+    start = Path(hint if hint is not None else Path.cwd()).resolve()
+    if start.is_file():
+        start = start.parent
+    root = root.resolve()
+    try:
+        start.relative_to(root)
+    except ValueError:
+        return root
+    current = start
+    while True:
+        if ((current / "pyproject.toml").is_file() or
+                (current / "uv.lock").is_file()):
+            return current
+        if current == root:
+            return root
+        current = current.parent
+
+
+def head_env_inputs(root: Path, sha: str,
+                    project: Optional[Path] = None) -> tuple[Optional[str], dict[str, Optional[str]]]:
     """Return the environment-input hash and the individual file hashes."""
-    hashes = {name: head_file_sha256(root, sha, name) for name in ENV_INPUT_FILES}
+    rel = project_rel(root, project)
+    prefix = "" if rel == "." else rel + "/"
+    hashes = {name: head_file_sha256(root, sha, prefix + name)
+              for name in ENV_INPUT_FILES}
     if hashes["uv.lock"] is None:
         return None, hashes
     material = "".join(f"{name}\0{value}\n"
@@ -768,19 +812,26 @@ def secret_paths(config: dict[str, str], root: Optional[Path],
 
 def render_values(config: dict[str, str], root: Path, workdir: str, run_dir: str,
                   sha: str, job_name: str, user: str = "<user>",
-                  home: str = "<home>") -> dict[str, str]:
+                  home: str = "<home>", project: Optional[Path] = None) -> dict[str, str]:
     fields = {"user": user, "home": home, "repo": root.name,
-              "project": project_key(root)}
+              "project": project_key(root),
+              "venv_key": project_venv_key(root, project)}
 
     def remote(key: str, default: str) -> str:
         return config.get(key, default).format(**fields)
+
+    # Existing configs write the venv as `.../venvs/{repo}`. Let `{repo}` mean
+    # the project key for the venv only, so subdirectory projects get their own
+    # environment without changing the code-snapshot path.
+    venv_fields = {**fields, "repo": fields["venv_key"]}
+    venv_path = config.get("venv", DEFAULT_VENV).format(**venv_fields)
 
     return {
         "CODE_DIR": workdir,
         "RUN_DIR": run_dir,
         "SHA": sha,
         "JOB_NAME": job_name,
-        "VENV": remote("venv", DEFAULT_VENV),
+        "VENV": venv_path,
         "HF_HOME": remote("hf_home", DEFAULT_HF_HOME),
         "UV_CACHE": remote("uv_cache", DEFAULT_UV_CACHE),
         "SECRETS": remote("secrets", DEFAULT_SECRETS),
@@ -1041,15 +1092,18 @@ def cmd_sync_env(host: str, args: argparse.Namespace) -> int:
         print("hpc: warning: syncing HEAD; uncommitted edits are not shipped",
               file=sys.stderr)
     sha = git("rev-parse", "HEAD", cwd=root).stdout.strip()
-    input_sha, inputs = head_env_inputs(root, sha)
+    project = resolve_project(root, args.project_root)
+    input_sha, inputs = head_env_inputs(root, sha, project)
     if input_sha is None:
-        die("uv.lock is not tracked in HEAD; commit it before syncing")
+        die(f"uv.lock is not tracked in HEAD at {project_rel(root, project)}; "
+            "commit it before syncing")
     lock_sha = inputs["uv.lock"]
     ensure(host)
     config = load_config()
     user, home = remote_env(host)
     base = config["remote_root"].format(user=user, home=home, repo=root.name)
-    values = render_values(config, root, "", "", sha, "sync-env", user, home)
+    values = render_values(config, root, "", "", sha, "sync-env", user, home,
+                           project=project)
     venv, cache = values["VENV"], values["UV_CACHE"]
     manifest = read_env_manifest(host, venv)
     if not args.force:
@@ -1067,11 +1121,13 @@ def cmd_sync_env(host: str, args: argparse.Namespace) -> int:
     ship_snapshot(host, root, sha, destination)
     print(f"hpc: syncing {venv} from {sha[:8]} (lock {lock_sha[:8]})",
           file=sys.stderr)
-    script = ('cd "$1" && '
+    script = ('cd "$1/$2" && '
               'export PATH="$HOME/.local/bin:$PATH" UV_PYTHON_DOWNLOADS=never '
-              'UV_PROJECT_ENVIRONMENT="$2" UV_CACHE_DIR="$3" && '
+              'UV_PROJECT_ENVIRONMENT="$3" UV_CACHE_DIR="$4" && '
               f'timeout {SYNC_TIMEOUT} uv sync --locked')
-    result = ssh_login(host, script, [destination, venv, cache], check=False)
+    result = ssh_login(host, script,
+                       [destination, project_rel(root, project), venv, cache],
+                       check=False)
     if result.returncode != 0:
         sys.stderr.write(result.stderr)
         if result.returncode == 124:
@@ -1515,9 +1571,12 @@ def cmd_submit(host: str, args: argparse.Namespace) -> int:
     dirty = git("status", "--porcelain", cwd=root).stdout.strip()
     sha = git("rev-parse", "HEAD", cwd=root).stdout.strip()
     branch = git("rev-parse", "--abbrev-ref", "HEAD", cwd=root).stdout.strip()
-    input_sha, inputs = head_env_inputs(root, sha)
+    project = resolve_project(root, Path(args.project_root) if args.project_root
+                              else script.parent)
+    input_sha, inputs = head_env_inputs(root, sha, project)
     if input_sha is None:
-        die("uv.lock is not tracked in HEAD; commit it before submitting")
+        die(f"uv.lock is not tracked in HEAD at {project_rel(root, project)}; "
+            "commit it before submitting (or pass --project-root)")
     lock_sha = inputs["uv.lock"]
 
     source = script.read_text(encoding="utf-8")
@@ -1544,7 +1603,8 @@ def cmd_submit(host: str, args: argparse.Namespace) -> int:
         workdir = f"{base}/jobs/{run_id}/code"
         run_dir = f"{base}/jobs/{run_id}"
         rendered = apply_queue(render(source, render_values(
-            load_config(), root, workdir, run_dir, sha, job_name)), args.queue)
+            load_config(), root, workdir, run_dir, sha, job_name,
+            project=project)), args.queue)
         print(f"hpc: git archive --format=tar.gz {sha} | ssh {host} tar -xzf - -C {workdir}")
         print(f"hpc: ssh {host} 'cat > {run_dir}/job.lsf'")
         print(f"hpc: ssh {host} 'cd {run_dir} && bsub < job.lsf'")
@@ -1561,7 +1621,8 @@ def cmd_submit(host: str, args: argparse.Namespace) -> int:
     run_dir = f"{base}/jobs/{run_id}"
     workdir = f"{run_dir}/code"
     logdir = f"{run_dir}/logs"
-    values = render_values(config, root, workdir, run_dir, sha, job_name, user, home)
+    values = render_values(config, root, workdir, run_dir, sha, job_name, user, home,
+                           project=project)
     venv = values["VENV"]
     probe = ssh_login(host, 'test -x "$1/bin/python"', [venv])
     if probe.returncode != 0:
@@ -1603,6 +1664,7 @@ def cmd_submit(host: str, args: argparse.Namespace) -> int:
         "python_version": manifest.get("python_version"),
         "submitted_at": datetime.now(timezone.utc).isoformat(),
         "host": host,
+        "project": project_rel(root, project),
     }
     append_ledger(root, entry)
     print(f"hpc: submitted job {job_id} ({entry['queue']}) from {branch}@{sha[:8]}")
@@ -1881,9 +1943,11 @@ def print_checks(checks: list[tuple[str, bool, str]]) -> None:
         print(f"{'ok  ' if ok else 'FAIL'}  {label:<28} {note}")
 
 
-def cmd_doctor(host: str, _args: argparse.Namespace) -> int:
+def cmd_doctor(host: str, args: argparse.Namespace) -> int:
     root = repo_root()
     config = load_config()
+    project = resolve_project(root, Path(args.project_root) if args.project_root
+                              else Path.cwd())
     checks: list[tuple[str, bool, str]] = []
     for name in ("git", "ssh", "rsync"):
         checks.append((name, bool(shutil_which(name)), "local binary"))
@@ -1909,11 +1973,12 @@ def cmd_doctor(host: str, _args: argparse.Namespace) -> int:
         probe = ssh_login(host, f"command -v {name} >/dev/null 2>&1")
         checks.append((f"remote {name}", probe.returncode == 0, "on PATH"))
     head = git("rev-parse", "HEAD", cwd=root, check=False)
-    input_sha, inputs = (head_env_inputs(root, head.stdout.strip())
+    input_sha, inputs = (head_env_inputs(root, head.stdout.strip(), project)
                          if head.returncode == 0 else (None, {}))
     lock_sha = inputs.get("uv.lock")
     checks.append(("uv.lock", lock_sha is not None, "tracked in HEAD"))
-    venv = render_values(config, root, "", "", "", "", user, home)["VENV"]
+    venv = render_values(config, root, "", "", "", "", user, home,
+                         project=project)["VENV"]
     probe = ssh_login(host, 'test -x "$1/bin/python"', [venv])
     if probe.returncode != 0:
         note = "missing — run: hpc sync-env"
@@ -1980,6 +2045,8 @@ def build_parser() -> argparse.ArgumentParser:
     sync_env.add_argument("--allow-dirty", action="store_true")
     sync_env.add_argument("--force", action="store_true",
                           help="rebuild even when the env manifest matches")
+    sync_env.add_argument("--project-root", default=None,
+                          help="Python project root (default: nearest pyproject/uv.lock)")
     sync_env.set_defaults(func=cmd_sync_env)
 
     secret = sub.add_parser("secret", help="manage the remote secrets env file")
@@ -2026,6 +2093,8 @@ def build_parser() -> argparse.ArgumentParser:
     submit.add_argument("--allow-dirty", action="store_true")
     submit.add_argument("--allow-uncapped", action="store_true",
                         help="allow an array without a %%K concurrency cap")
+    submit.add_argument("--project-root", default=None,
+                        help="Python project root (default: nearest pyproject/uv.lock)")
     submit.add_argument("--dry-run", action="store_true")
     submit.set_defaults(func=cmd_submit)
 
@@ -2078,6 +2147,8 @@ def build_parser() -> argparse.ArgumentParser:
     events.set_defaults(func=cmd_events)
 
     doctor = sub.add_parser("doctor", help="check local/remote prerequisites")
+    doctor.add_argument("--project-root", default=None,
+                        help="Python project root (default: nearest pyproject/uv.lock)")
     doctor.set_defaults(func=cmd_doctor)
     return parser
 

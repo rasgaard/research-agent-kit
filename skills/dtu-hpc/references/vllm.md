@@ -7,12 +7,11 @@ step below.
 
 ## Happy path
 
-1. **Project root is the vLLM project.** `hpc sync-env` and `hpc submit` read
-   `pyproject.toml`, `uv.lock`, and `.python-version` at the **repo root** only.
-   A lockfile under `examples/<x>/` fails with
-   `uv.lock is not tracked in HEAD` even when committed. For a dedicated
-   vLLM project, make it the repo (or a repo root). Inside a kit checkout,
-   copy the project out (see `examples/vllm-p1/`).
+1. **Let the CLI find the project root.** `hpc submit` uses the nearest
+   `pyproject.toml`/`uv.lock` at or above the job script, so a project in
+   `examples/<x>/` works from the kit. The venv gets a suffixed name
+   (`<repo>-examples-<x>`); pass `--project-root` for a script outside the
+   project. `hpc sync-env --project-root examples/<x>` syncs it.
 2. **Pin vLLM from PyPI; do not add a torch index.** `vllm==0.34.0` pins
    `torch==2.14.0`, and the PyPI wheel is CUDA 13.0 (`torch 2.14.0+cu130`,
    arch list up to `sm_120`). No `--extra-index-url` is needed. Our earlier
@@ -79,7 +78,7 @@ The full batch script is `examples/vllm-p1/p1-vllm-smoke.lsf`.
 |---|---|---|---|---|
 | 1 | `zmq.error.ZMQError: ipc path ... is longer than 107 characters` at engine init | vLLM binds ZMQ unix sockets under `TMPDIR`; `sun_path` is 107 bytes. A run dir under `/work3/$USER/hpc/<repo>/jobs/<ts>-<sha>/tmp` plus a UUID exceeds it. **Reproduced here** with a realistic run-dir path. | `TMPDIR=/work3/$USER/t/$LSB_JOBID` (short; never the shared `/tmp`). | Reproduced 2026-12-01 |
 | 2 | `hpc submit`: `The memory limit must not exceed the usage by more than 5%!` | Site esub. `-M 17GB` against `rusage[mem=16GB]` is 6.25%. | Keep `-M` within 5% of the per-slot rusage; equal is always safe (fixed in #89). | Reproduced; batch job submitted after fix |
-| 3 | `uv.lock is not tracked in HEAD` in `hpc submit`/`sync-env` | Env manifest reads repo-root lock only. | Make the vLLM project the repo root (or a repo whose root is the project). | Reproduced |
+| 3 | `uv.lock is not tracked in HEAD` in `hpc submit`/`sync-env` | Env manifest read the repo-root lock only (fixed in #88). | Submit uses the nearest project root; use `--project-root` for a script outside it. | Reproduced |
 | 4 | `venv ... is missing; run: hpc sync-env` | First use of a new env name. | `hpc sync-env` once per env-input change. | Reproduced |
 | 5 | `FlashInfer kernels are disabled: flashinfer-cubin is not installed and nvcc ... is missing` | No `nvcc` on PATH on p1 nodes (CUDA toolkits exist under `/usr/local/cuda-13.5` but are not on PATH). Harmless: attention falls back to `FLASH_ATTN`, sampler falls back. Also `DeepGEMM kernels are disabled`. | Ignore for smoke; to silence sampler warning try `VLLM_USE_FLASHINFER_SAMPLER=0` (not yet tested). To enable FlashInfer, set `CUDA_HOME=/usr/local/cuda-13.5` and put `nvcc` on PATH (not tested). | Reproduced |
 | 6 | Generation ignores your `max_tokens` default | `generation_config.json` of the model sets `max_tokens: 2048`; vLLM logs a warning. | Pass `max_tokens` per request, or `--generation-config vllm`. | Reproduced |
@@ -110,4 +109,4 @@ Readiness depends on caches: the interactive run on `p1i` took ~7 min with a col
 
 - Confirm trap 5 mitigations (`CUDA_HOME` plus `nvcc`) if FlashInfer matters for throughput.
 - Verify the `-M` rule against the current esub for other queues.
-- Commit the scratch-project-to-kit path: the kit's `examples/vllm-p1/` cannot be submitted directly (trap 3), so the batch template in `examples/` is a reference for a standalone project.
+- `examples/vllm-p1/` now submits from the kit via the nearest-project-root rule; `hpc sync-env --project-root examples/vllm-p1` prepares its venv.

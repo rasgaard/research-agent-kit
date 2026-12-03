@@ -55,7 +55,9 @@ A bucket id looks like `user/name`, which makes the confusion easy. See
 
 ## Python env: one shared uv venv on /work3
 
-Re-downloading torch per job is waste, so each project has **one mutable venv** (default `/work3/$USER/hpc/venvs/<repo>`), not one per job or per lock. `hpc sync-env` hashes the environment inputs from `HEAD` (`uv.lock`, `pyproject.toml`, `.python-version`, and `uv.toml` when present) and stores a manifest beside the venv (`<venv>.hpc-env.json`) with the input hash, lock hash, code SHA, sync timestamp, and `uv`/Python versions. It is a no-op when the venv exists and the manifest matches; otherwise it ships `HEAD` to `env/<timestamp>-<sha8>/` and runs `uv sync --locked`.
+Re-downloading torch per job is waste, so each project has **one mutable venv** (default `/work3/$USER/hpc/venvs/<repo>`), not one per job or per lock.
+
+**Project root.** `hpc submit` uses the nearest `pyproject.toml`/`uv.lock` at or above the job script; `hpc sync-env` and `hpc doctor` use the current directory. Pass `--project-root <dir>` when the script lives outside the project (for example `jobs/x.lsf` for a project in `examples/x`). A subdirectory project gets its own venv, `<repo>-<path>` (for example `myrepo-examples-vllm-p1`), while code snapshots stay per repo. In a `venv` config line, `{repo}` means that project key, so existing configs keep working and root projects are unchanged. `hpc sync-env` hashes the environment inputs from `HEAD` (`uv.lock`, `pyproject.toml`, `.python-version`, and `uv.toml` when present) and stores a manifest beside the venv (`<venv>.hpc-env.json`) with the input hash, lock hash, code SHA, sync timestamp, and `uv`/Python versions. It is a no-op when the venv exists and the manifest matches; otherwise it ships `HEAD` to `env/<timestamp>-<sha8>/` and runs `uv sync --locked`.
 
 The login node is an explicit, bounded exception for this package sync: queue wait would block onboarding, and the sync is short and cached. It runs once per environment-input change, never for code-only commits, and is capped with `timeout 600`. Do not use it for HF datasets or model weights.
 

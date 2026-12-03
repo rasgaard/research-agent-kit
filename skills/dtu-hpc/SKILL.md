@@ -60,7 +60,7 @@ hpc stage                # ship HEAD for the interactive check (then hpc exec / 
 ```text
 hpc init [--ssh-host A]    # write config; detect a DTU alias in ~/.ssh/config
 hpc login                  # ensure master socket (opens Terminal if re-auth needed)
-hpc sync-env [--force]     # sync the shared venv; no-op when the env manifest matches
+hpc sync-env [--force] [--project-root P]  # sync the shared venv; no-op when the env manifest matches
 hpc secret set NAME        # set a user-wide secret via stdin/prompt; mode 600
 hpc secret set --project NAME  # set a repo-scoped secret
 hpc secret list [--project|--all]  # names only; default is global
@@ -70,7 +70,7 @@ hpc shell                  # linuxsh shared CPU node, in tmux
 hpc gpu a100|v100|sxm2     # shared GPU node, in tmux (short tests only)
 hpc gpu p1                 # p1gpush (2 shared H100s — 80 GB, 81 GB physical)
 hpc exec [-q Q] [-n N] [-R R] [--timeout T] -- CMD...  # one command on an interactive queue (hpcint, p1i, gpua100i, ...), streamed (agent-friendly)
-hpc submit jobs/job.lsf    # [--dry-run] [--name NAME] [--allow-dirty] [--allow-uncapped]
+hpc submit jobs/job.lsf    # [--dry-run] [--name NAME] [--project-root P] [--allow-dirty] [--allow-uncapped]
 hpc status [id] [--hosts] [--detail]  # compact table; --hosts adds exec/from; --detail uses bstat
 hpc cancel <id>            # bkill (login shell) + mark cancelled in the ledger
 hpc logs <id> [-f] [--index N]  # tail per-element logs for arrays
