@@ -88,8 +88,10 @@ hpc events [--unread] [--json] # agent-facing event feed
   `rusage[mem=48GB]` reserves **384 GB** of host memory and will queue for hours
   behind jobs that fit. Divide the total you want by the slot count. `hpc submit`
   now prints the product before submitting; read that line.
-- **`-M` may exceed the per-slot `rusage[mem]` by at most 1 GB** or the site esub
-  aborts with "The memory limit must not exceed the usage by more than 1GB".
+- **`-M` must stay within 5% of the per-slot `rusage[mem]`** or the site esub
+  aborts with "The memory limit must not exceed the usage by more than 5%".
+  Setting `-M` equal to the rusage is always safe; the old "1 GB" rule fails
+  below 20 GB per slot (16 GB + 1 GB is 6.25%).
 - **Copy the bulk of the script, not just the BSUB block**, from the template: it
   sets `TMPDIR` inside the run dir (never the shared `/tmp`) and sources secrets
   under `set -a`, without which a bare `NAME=value` secrets file stays invisible to

@@ -331,18 +331,47 @@ class HpcCliTest(unittest.TestCase):
         self.write_job("""\
             #BSUB -q gpua100
             #BSUB -J sized
-            #BSUB -n 8
-            #BSUB -R "rusage[mem=6GB]"
-            #BSUB -M 7GB
+            #BSUB -n 2
+            #BSUB -R "rusage[mem=20GB]"
+            #BSUB -M 21GB
             echo "sha={{SHA}}"
             """)
         result = self.hpc("submit", "job.lsf", "--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("8 slot(s) x 6.0 GB rusage = 48.0 GB", result.stderr)
-        self.assertIn("-M 7.0 GB per process", result.stderr)
+        self.assertIn("2 slot(s) x 20.0 GB rusage = 40.0 GB", result.stderr)
+        self.assertIn("-M 21.0 GB per process", result.stderr)
         self.assertNotIn("warning: this reserves", result.stderr)
 
-    def test_memory_limit_above_usage_is_refused(self) -> None:
+    def test_memory_limit_at_five_percent_is_allowed(self) -> None:
+        """The esub accepts `-M` up to 5% above rusage (20GB -> 21GB)."""
+        self.write_job("""\
+            #BSUB -q gpua100
+            #BSUB -J boundary
+            #BSUB -n 1
+            #BSUB -R "rusage[mem=20GB]"
+            #BSUB -M 21GB
+            echo "sha={{SHA}}"
+            """)
+        result = self.hpc("submit", "job.lsf", "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_memory_limit_above_five_percent_is_refused(self) -> None:
+        """16GB -> 17GB is 6.25%, which the site esub rejects."""
+        self.write_job("""\
+            #BSUB -q gpua100
+            #BSUB -J overlimit
+            #BSUB -n 1
+            #BSUB -R "rusage[mem=16GB]"
+            #BSUB -M 17GB
+            echo "sha={{SHA}}"
+            """)
+        result = self.hpc("submit", "job.lsf")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("exceeds the per-slot rusage request", result.stderr)
+        self.assertIn("5%", result.stderr)
+        self.assertFalse(self.log.exists())
+
+    def test_memory_limit_far_above_usage_is_refused(self) -> None:
         """The site esub aborts; fail locally with the arithmetic instead."""
         self.write_job("""\
             #BSUB -q gpua100

@@ -785,8 +785,8 @@ RUSAGE_MEM = re.compile(r"rusage\[\s*mem\s*=\s*([0-9.]+\s*[KMGT]?B?)\s*\]", re.I
 MEM_VALUE = re.compile(r"^\s*([0-9.]+)\s*([KMGT]?)B?\s*$", re.I)
 MEM_FACTOR_MB = {"": 1.0, "k": 1 / 1024, "m": 1.0, "g": 1024.0, "t": 1024.0 ** 2}
 
-# The site's esub rejects `-M` more than 1GB above the per-slot rusage request.
-MEM_LIMIT_SLACK_MB = 1024.0
+# The site's esub rejects `-M` more than 5% above the per-slot rusage request.
+MEM_LIMIT_SLACK_RATIO = 0.05
 # Above this aggregate the request is almost certainly a per-job figure typed into
 # a per-slot field; warn rather than fail, because big jobs are legitimate.
 MEM_TOTAL_WARN_MB = 128 * 1024.0
@@ -855,10 +855,13 @@ def lint_resources(text: str, dry_run: bool) -> None:
     per_slot = rusage_per_slot_mb(text)
     limit = mem_mb(directives.get("M"))
     if per_slot is not None and limit is not None:
-        if limit > per_slot + MEM_LIMIT_SLACK_MB:
+        max_limit = per_slot * (1.0 + MEM_LIMIT_SLACK_RATIO)
+        if limit > max_limit + 1e-6:
             die(f"-M {limit / 1024:.1f} GB exceeds the per-slot rusage request of "
-                f"{per_slot / 1024:.1f} GB; bsub aborts ('memory limit must not exceed "
-                f"the usage by more than 1GB'). Set -M to rusage + 1GB or less.")
+                f"{per_slot / 1024:.1f} GB by more than 5% (max "
+                f"{max_limit / 1024:.1f} GB); bsub aborts ('memory limit must not "
+                f"exceed the usage by more than 5%'). Set -M to rusage or up to 5% "
+                f"above it.")
         if limit < per_slot:
             print(f"hpc: warning: -M {limit / 1024:.1f} GB is below the per-slot "
                   f"rusage request of {per_slot / 1024:.1f} GB; processes may be "
