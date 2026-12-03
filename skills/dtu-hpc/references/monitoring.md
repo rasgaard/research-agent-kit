@@ -42,12 +42,25 @@ hpc events --peek            # show unread without marking them read
 
 ## What it watches
 
-- Jobs in `.git/hpc/jobs.jsonl` for the current repo.
+- Jobs in `.git/hpc/jobs.jsonl` for the current repo. The ledger is re-read on
+  every poll, so a job submitted after the watcher starts is picked up without a
+  restart.
 - `bjobs -w -a` statuses, including array element ids (`123[1]`).
 - The newest `logs/<job_id>*` mtime for RUN jobs, used for stall detection.
 
 Events are appended to `.git/hpc/events.jsonl`; watcher state is in
 `.git/hpc/watch-state.json`. Both stay inside `.git/` and are never committed.
+
+## One watcher per repo
+
+`hpc watch` takes an exclusive `flock` on `.git/hpc/watch.lock` for its whole
+run. A second watcher fails immediately with `another watcher is running`; this
+prevents duplicate events and offset races. Stop the first one, or use
+`hpc events` (which never writes to the ledger/state) while it runs.
+
+Event appends use one `O_APPEND` write, and the state file and unread offset are
+written atomically (temp file + rename), so a crash mid-write leaves the previous
+good file rather than a truncated one.
 
 Event kinds: `state`, `completed`, `failed`, `stalled`, `resumed`, `unknown`,
 `monitor_error`, `monitor_recovered`.
@@ -91,5 +104,5 @@ The watcher never resubmits, kills, or merges. Those remain explicit decisions.
 
 The feature touches no submission code. To scrap it, remove the `watch` and
 `events` subparsers plus their helpers/tests and this reference, then delete
-`.git/hpc/events.jsonl`, `.git/hpc/events.offset`, and
-`.git/hpc/watch-state.json`.
+`.git/hpc/events.jsonl`, `.git/hpc/events.offset`,
+`.git/hpc/watch-state.json`, and `.git/hpc/watch.lock`.
