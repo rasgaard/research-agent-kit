@@ -99,3 +99,11 @@ Older entries (2026-10-16 through 2026-10-23) moved verbatim to [`decisions-arch
 - Alternatives: Keeping the CLI allowing `hpc exec -q gpua100i` for humans was preferred; docs-only guardrail is minimal and preserves human workflows. A CLI hard-block could be a follow-up if misuse recurs.
 - Refs: #103, PR #104
 - Tags: hpc, queues, gpua100i, a100sh, guardrails, docs
+
+## 2026-12-18 — Enforce interactive-GPU queue refusal in hpc CLI
+
+- Context: Documentation alone was insufficient to stop agent jobs targeting shared interactive GPU partitions (`gpua100i`, `p1i`), so the kit needs a programmatic guard in addition to the skill text.
+- Decision: `hpc exec` refuses any interactive `*i` queue except CPU `hpcint*`; `hpc submit` computes the effective queue after `--queue` overrides and refuses interactive GPU partitions before SSH submission or dry-run. Errors name `a100sh` (`gpua100i` rule) and point to batch `hpc submit` on `p1` or human `hpc gpu`. Added CLI tests (118 tests pass) and updated docs to state the enforcement.
+- Alternatives: Warning-only rejected because it can be ignored during long agent sessions; an opt-in override flag was not added because the DTU admin restriction is a hard policy; CPU `hpcint` and batch queues remain unaffected.
+- Refs: #103, PR #104
+- Tags: hpc, queues, gpua100i, a100sh, guardrails, cli

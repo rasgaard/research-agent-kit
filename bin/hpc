@@ -1405,6 +1405,31 @@ def is_interactive_queue(queue: str) -> bool:
     return queue.startswith("hpcint") or queue.endswith("i")
 
 
+def is_interactive_gpu_queue(queue: str) -> bool:
+    """Shared interactive GPU partitions (gpua100i, p1i, ...)."""
+    return is_interactive_queue(queue) and not queue.startswith("hpcint")
+
+
+def reject_interactive_gpu_queue(queue: str, action: str) -> None:
+    """Refuse direct agent/batch jobs on shared interactive GPU partitions."""
+    if not is_interactive_gpu_queue(queue):
+        return
+    rule = (
+        "DTU restricts `gpua100i` to interactive access through `a100sh`; "
+        if queue == "gpua100i"
+        else "shared interactive GPU partitions are human debug nodes, not batch targets; "
+    )
+    die(f"refusing {action} on interactive GPU queue '{queue}': {rule}"
+        "submit GPU work through `hpc submit <job>.lsf` on a batch queue such as "
+        "`p1` (or `gpua100` if hardware requires), or open a human interactive "
+        "session with `hpc gpu a100` / `hpc gpu p1` (not `hpc exec -q`).")
+
+
+def queue_from_bsub(text: str) -> str:
+    """Effective LSF queue directive (last wins), stripped of shell quotes."""
+    return (bsub_directives(text).get("q") or "default").strip().strip('"').strip("'")
+
+
 def parse_duration(value: str) -> int:
     """Parse '90s', '20m', '1h' (bare numbers are minutes) into seconds."""
     match = re.fullmatch(r"(\d+)([smh]?)", value.strip())
@@ -1474,6 +1499,7 @@ def cmd_exec(host: str, args: argparse.Namespace) -> int:
         die("no command given; usage: hpc exec [options] -- <command...>")
     if not QUEUE_RE.fullmatch(args.queue):
         die(f"invalid queue {args.queue!r}: use only letters, digits, '.', '_' or '-'")
+    reject_interactive_gpu_queue(args.queue, "hpc exec")
     timeout = parse_duration(args.timeout)
     rusage = list(args.rusage)
     # Without these LSF prints advisory lines on every run; the defaults are
@@ -1580,6 +1606,9 @@ def cmd_submit(host: str, args: argparse.Namespace) -> int:
     lock_sha = inputs["uv.lock"]
 
     source = script.read_text(encoding="utf-8")
+    reject_interactive_gpu_queue(
+        queue_from_bsub(apply_queue(source, args.queue)), "hpc submit"
+    )
 
     if not args.dry_run:
         if dirty and not args.allow_dirty:
@@ -2566,8 +2595,9 @@ def build_parser() -> argparse.ArgumentParser:
     stage.add_argument("--allow-dirty", action="store_true")
     stage.set_defaults(func=cmd_stage)
 
-    execp = sub.add_parser("exec", help="run one command on an interactive node, stream output")
-    execp.add_argument("-q", "--queue", default="hpcint")
+    execp = sub.add_parser("exec", help="run one command on the CPU hpcint node, stream output")
+    execp.add_argument("-q", "--queue", default="hpcint",
+                       help="CPU queue/partition (default hpcint); interactive GPU queues are refused")
     execp.add_argument("-n", "--slots", type=int, default=4)
     execp.add_argument("-R", "--rusage", action="append", default=[],
                        help='resource string, repeatable, e.g. "rusage[mem=4GB]" '
@@ -2579,7 +2609,8 @@ def build_parser() -> argparse.ArgumentParser:
     submit = sub.add_parser("submit", help="ship HEAD and submit an LSF job")
     submit.add_argument("script")
     submit.add_argument("--name", default=None)
-    submit.add_argument("--queue", default=None, help="override the script's #BSUB -q")
+    submit.add_argument("--queue", default=None,
+                        help="override the script's #BSUB -q (interactive GPU queues are refused)")
     submit.add_argument("--allow-dirty", action="store_true")
     submit.add_argument("--allow-uncapped", action="store_true",
                         help="allow an array without a %%K concurrency cap")
