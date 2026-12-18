@@ -12,6 +12,8 @@ Sources: <https://www.hpc.dtu.dk/?page_id=2759>, <https://www.hpc.dtu.dk/?page_i
 
 `p1i` is an interactive queue, not a valid `hpc gpu` argument: use `hpc gpu p1` (which runs `p1gpush`). Interactive nodes are the debug queue; batch is never used to discover that a job crashes at import.
 
+**Agent guardrail (DTU admin policy):** never schedule agent-driven jobs directly on shared interactive GPU partitions. In particular, `gpua100i` is only meant to be used through `a100sh`; do not call `hpc exec -q gpua100i` or submit raw `bsub` jobs to it. `p1i` is likewise a human debug node, not an agent batch queue. Agents cannot drive `a100sh`/tmux: use `hpc exec` only for short CPU `hpcint` checks, and run all GPU work (including short smokes) through batch `hpc submit` on `p1` (or another batch GPU queue only when hardware requires it). If a true interactive GPU check is needed, ask the human to run it on `a100sh` / `hpc gpu p1`. The `hpc` CLI enforces this: `hpc exec` and `hpc submit` (including `--dry-run` and `--queue` overrides) refuse interactive GPU partitions.
+
 ## Queue selection: `p1` by default
 
 Use **one** GPU batch queue for a task, normally `p1`. Queue-depth snapshots are a weak signal:

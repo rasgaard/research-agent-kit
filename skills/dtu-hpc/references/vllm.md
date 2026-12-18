@@ -33,9 +33,13 @@ step below.
    login node, bounded to 600 s) → `hpc submit jobs/<job>.lsf --dry-run` →
    `hpc submit jobs/<job>.lsf`. Verified end to end on batch `p1` (see
    "Batch `p1` verification" below).
-4. **Interactive check on `p1i` first.** `hpc exec -q p1i --timeout 16m -- ...`
-   (walltime is not accepted on `*i` queues; the 15 min default applies). Verified
-   there: install, import, and a full `vllm serve` + `/v1/completions` round trip.
+4. **Short smoke first — human on `p1i`, or agent via batch `p1`.** Do **not**
+   run `hpc exec -q p1i` from an agent: shared interactive GPU partitions are
+   human debug nodes (`gpua100i` is `a100sh`-only per DTU admin policy). A human
+   can verify install, import, and a full `vllm serve` + `/v1/completions`
+   round trip on `p1i` (`hpc gpu p1`, or `hpc exec -q p1i --timeout 16m -- ...`;
+   walltime is rejected on `*i` queues); agents should submit a small batch
+   smoke on `p1` with `-W 0:15` instead.
 5. **Weights cached on `/work3`, then run offline.** Set
    `HF_HOME=/work3/$USER/hf` and `HF_HUB_OFFLINE=1` only after the weights are in
    the cache. A cold download belongs in a batch job with `HF_HUB_OFFLINE=0`.

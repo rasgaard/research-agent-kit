@@ -43,6 +43,14 @@ hpc stage                # ship HEAD for the interactive check (then hpc exec / 
     **Agents cannot drive tmux:** use `hpc exec -- <command...>` instead. It runs
     one command against the staged snapshot on `hpcint`, streams output, and exits
     with the command's status (`--timeout` kills it; `-n`, `-R` set resources).
+    **Do not use `hpc exec -q` with shared interactive GPU partitions** (`gpua100i`,
+    `p1i`, ...): DTU requires `gpua100i` to be accessed only through `a100sh`, and
+    direct agent submissions violate site policy. Keep `hpc exec` for short CPU
+    `hpcint` checks; run GPU jobs (including short smokes) through batch
+    `hpc submit` on `p1`, or ask the human to run a true interactive check on
+    `a100sh` / `hpc gpu p1`. This is enforced programmatically: `hpc exec` and
+    `hpc submit` (including dry-run and `--queue` overrides) refuse `gpua100i`,
+    `p1i`, and other interactive GPU partitions.
     Defaults: `rusage[mem=2GB]` per slot and `span[hosts=1]` (silences LSF's advisory lines); `uv` is on PATH, so `uv run --script file.py` with inline (PEP 723) deps works. It never runs `bsub -Is` through the SSH master. Never do that by hand: it
     wedged the master and cost a re-authentication.
     **Fallback when `hpc exec` is unsuitable** (e.g. the check needs a GPU or more
@@ -69,7 +77,7 @@ hpc stage                  # ship HEAD to /work3/.../interactive/current
 hpc shell                  # linuxsh shared CPU node, in tmux
 hpc gpu a100|v100|sxm2     # shared GPU node, in tmux (short tests only)
 hpc gpu p1                 # p1gpush (2 shared H100s — 80 GB, 81 GB physical)
-hpc exec [-q Q] [-n N] [-R R] [--timeout T] -- CMD...  # one command on an interactive queue (hpcint, p1i, gpua100i, ...), streamed (agent-friendly)
+hpc exec [-n N] [-R R] [--timeout T] -- CMD...  # one command on the CPU hpcint queue, streamed (agent-friendly; do NOT target interactive GPU partitions)
 hpc submit jobs/job.lsf    # [--dry-run] [--name NAME] [--project-root P] [--allow-dirty] [--allow-uncapped]
 hpc status [id] [--hosts] [--detail]  # compact table; --hosts adds exec/from; --detail uses bstat
 hpc cancel <id>            # bkill (login shell) + mark cancelled in the ledger
@@ -85,6 +93,7 @@ hpc events [--unread] [--json] # agent-facing event feed
 
 - **Stay on one queue.** Default GPU batch queue is `p1`. Do not rotate queues because a snapshot shows fewer “jobs ahead”: `bstat`/`classstat`/`showstart` estimates are noisy, and killing a pending job loses its position. Switch only for (a) explicit user instruction or (b) a hard resource mismatch (GPU model/memory, walltime, access/quota) that `p1` cannot satisfy. State the reason once in the issue/PR and make one deliberate switch — never a shuffle loop.
 - **Interactive `*i` queues reject walltime** (`bsub error: walltime not supported!`). `hpc exec` omits `-W` for `hpcint*` and `*i` queues (`p1i`, `gpua100i`, ...); its `--timeout` still bounds the local poll/kill. Batch queues keep `-W`.
+- **Never target shared interactive GPU partitions from agent-driven jobs** (`hpc exec -q gpua100i`, `hpc exec -q p1i`, raw `bsub` to `*i` queues). DTU admin policy is that `gpua100i` is only meant to be used through `a100sh`; `p1i` is likewise a human debug partition (`p1gpush` via `hpc gpu p1`), not an agent batch queue. Use `hpc submit` on batch `p1` (or another batch GPU queue only for a hard hardware mismatch), including tiny `-W 0:15` GPU smokes. If a true interactive GPU check is required, ask the human to run it on `a100sh` / `hpc gpu p1`. The CLI enforces this: `hpc exec` and `hpc submit` refuse interactive GPU queues.
 - Start from `templates/job.lsf` / `templates/smoke.lsf`. These live at the **kit root** (`<kit>/templates/`, where `<kit>` is the parent of `bin/`: `dirname "$(dirname "$(readlink -f "$(command -v hpc)")")"`), not inside this skill directory; `research-init` also copies them into each project's `templates/`. Placeholders `{{CODE_DIR}}`, `{{RUN_DIR}}`, `{{SHA}}`, `{{JOB_NAME}}`, `{{VENV}}`, `{{HF_HOME}}`, `{{UV_CACHE}}`, `{{SECRETS}}`, `{{PROJECT_SECRETS}}` are rendered by the CLI.
 - **`rusage[mem]` is charged per slot**, not per job: `-n 8` with
   `rusage[mem=48GB]` reserves **384 GB** of host memory and will queue for hours
@@ -108,6 +117,7 @@ hpc events [--unread] [--json] # agent-facing event feed
 ## Guardrails
 
 - Never run training or applications on the login node; only submit and inspect.
+- Never submit agent-driven jobs directly to shared interactive GPU partitions (`gpua100i`, `p1i`, ...); `gpua100i` is `a100sh`-only per DTU admin policy. Use batch `hpc submit` (CLI-enforced).
 - `hpc sync-env` is the bounded exception: one `uv sync --locked` per environment-input change, using the UV cache, with a 10-minute timeout. It is for Python packages only — HF weights/datasets still belong on compute nodes. If a login-node HF download hangs, stop and submit a short cache job; set `HF_HUB_OFFLINE=1` only after that job has populated `HF_HOME`. Bound any login-node cache test with `timeout 60`.
 - Queues are shared: keep at most one smoke/pilot job in flight; check `hpc status` and the ledger before submitting, and `hpc cancel <id>` duplicates. Never kill a pending/running job solely to chase a shorter queue.
 - Never put tokens, keys, or the DTU password in the repo or job scripts. Local `export` does not cross `hpc submit`; use `hpc secret set NAME` (or `--project`), then source `{{SECRETS}}` and `{{PROJECT_SECRETS}}` in the job (see `references/sync.md`). Project scoping is organizational, not an access boundary.

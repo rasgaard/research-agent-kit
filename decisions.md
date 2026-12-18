@@ -91,3 +91,19 @@ Older entries (2026-10-16 through 2026-10-23) moved verbatim to [`decisions-arch
 - Alternatives: keep the line only on agent-authored PRs (still noisy; rejected); drop the feedback rule entirely (loses the useful part; rejected).
 - Refs: #99, #101; PR #100.
 - Tags: workflow, github, feedback, template, contract.
+
+## 2026-12-18 — Forbid agent use of shared interactive GPU queues
+
+- Context: DTU HPC admins emailed that `gpua100i` is only meant to be used through `a100sh`; the DTU HPC skill had listed `gpua100i`/`p1i` as `hpc exec` examples, and an agent submitted long jobs directly to those interactive partitions.
+- Decision: Document a hard guardrail in `skills/dtu-hpc/SKILL.md`, `references/queues.md`, `references/vllm.md`, and the README: agents must never target shared interactive GPU partitions (`gpua100i`, `p1i`, ...) with `hpc exec`/`bsub`; `gpua100i` is `a100sh`-only, `hpc exec` is only for short CPU `hpcint` checks, and GPU work/smokes go through batch `hpc submit` on `p1` (or ask the human for `a100sh`/`hpc gpu p1`).
+- Alternatives: Keeping the CLI allowing `hpc exec -q gpua100i` for humans was preferred; docs-only guardrail is minimal and preserves human workflows. A CLI hard-block could be a follow-up if misuse recurs.
+- Refs: #103, PR #104
+- Tags: hpc, queues, gpua100i, a100sh, guardrails, docs
+
+## 2026-12-18 — Enforce interactive-GPU queue refusal in hpc CLI
+
+- Context: Documentation alone was insufficient to stop agent jobs targeting shared interactive GPU partitions (`gpua100i`, `p1i`), so the kit needs a programmatic guard in addition to the skill text.
+- Decision: `hpc exec` refuses any interactive `*i` queue except CPU `hpcint*`; `hpc submit` computes the effective queue after `--queue` overrides and refuses interactive GPU partitions before SSH submission or dry-run. Errors name `a100sh` (`gpua100i` rule) and point to batch `hpc submit` on `p1` or human `hpc gpu`. Added CLI tests (118 tests pass) and updated docs to state the enforcement.
+- Alternatives: Warning-only rejected because it can be ignored during long agent sessions; an opt-in override flag was not added because the DTU admin restriction is a hard policy; CPU `hpcint` and batch queues remain unaffected.
+- Refs: #103, PR #104
+- Tags: hpc, queues, gpua100i, a100sh, guardrails, cli
